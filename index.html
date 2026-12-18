@@ -139,6 +139,7 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
       <div class="actrow"><button id="addfood" class="primary" type="button" disabled>Add meal</button><button id="savefood" class="ghost" type="button" disabled>Save as food</button></div>
       <div id="scanrow" class="actrow two" style="margin-top:8px" hidden><button id="scanbtn" class="ghost" type="button" hidden>Scan label</button><button id="findbtn" class="ghost" type="button" hidden>Find product</button></div>
       <input id="fscan" type="file" accept="image/*" hidden aria-label="Photo of a nutrition label or package">
+      <div id="barrow" class="actrow two" style="margin-top:8px"><button id="barbtn" class="ghost" type="button">Scan barcode</button><button id="bartype" class="ghost" type="button">Type barcode</button></div>
       <p id="scanhint" class="hint" style="margin:10px 0 0" hidden></p>
       <p class="hint" style="margin:10px 0 0">Save as food keeps the numbers as one serving. After that, say something like "2 servings of whey protein".</p>
     </div>
@@ -353,6 +354,22 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
       <label class="chk"><input type="checkbox" id="pkeep" checked>Keep in My foods</label>
       <div class="sheetbtns"><button id="pcancel" class="ghost" type="button">Cancel</button><button id="psaveonly" class="ghost" type="button">Save only</button><button id="padd" class="primary" type="button">Add to day</button></div>
     </div>
+  </div>
+</div>
+<style>
+.bcam{position:relative;margin:12px 0;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:4/3}
+.bcam[hidden]{display:none}
+.bcam video{display:block;width:100%;height:100%;object-fit:cover}
+.bline{position:absolute;left:10%;right:10%;top:50%;height:2px;margin-top:-1px;background:rgba(255,70,70,.9);pointer-events:none}
+</style>
+<div id="bscrim" class="scrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bTitle">
+    <h2 id="bTitle">Scan a barcode</h2>
+    <p id="bnote" class="hint" style="margin:0" role="status"></p>
+    <div id="bcam" class="bcam" hidden><video id="bvid" playsinline muted autoplay></video><div class="bline"></div></div>
+    <div class="sf" style="margin:12px 0"><label for="bcode">Or type the number under the bars</label><input id="bcode" inputmode="numeric" autocomplete="off" placeholder="0123456789012"></div>
+    <div class="sheetbtns"><button id="bcancel" class="ghost" type="button">Cancel</button><button id="bphoto" class="ghost" type="button">Take photo</button><button id="bgo" class="primary" type="button">Look up</button></div>
+    <input id="fbar" type="file" accept="image/*" hidden aria-label="Photo of a barcode">
   </div>
 </div>
 <div id="viewer" class="scrim" hidden>
@@ -607,6 +624,64 @@ function isPR(sessionsBefore, set) {
   sessionsBefore.forEach(function (s) { var t = topSet(s.sets); if (!best || t.w > best.w || (t.w === best.w && t.r > best.r)) best = t; });
   return set.w > best.w || (set.w === best.w && set.r > best.r);
 }
+/* ---- barcodes ---- */
+function gtinOK(code) {
+  var s = String(code == null ? '' : code);
+  if (!/^\d+$/.test(s) || [8, 12, 13].indexOf(s.length) < 0) return false;
+  var n = s.length, sum = 0;
+  for (var i = 0; i < n - 1; i++) sum += (s.charCodeAt(n - 2 - i) - 48) * (i % 2 === 0 ? 3 : 1);
+  return (10 - sum % 10) % 10 === s.charCodeAt(n - 1) - 48;
+}
+function upcEtoA(e) {
+  var ns = e.charAt(0), m = e.slice(1, 7), d = m.charAt(5), a;
+  if (d === '0' || d === '1' || d === '2') a = m.slice(0, 2) + d + '0000' + m.slice(2, 5);
+  else if (d === '3') a = m.slice(0, 3) + '00000' + m.slice(3, 5);
+  else if (d === '4') a = m.slice(0, 4) + '00000' + m.charAt(4);
+  else a = m.slice(0, 5) + '0000' + d;
+  return ns + a + e.charAt(7);
+}
+/* Returns an 8 or 13 digit code that the food database understands, or null. */
+function normalizeBarcode(raw) {
+  var s = String(raw == null ? '' : raw).replace(/[\s\-]/g, '');
+  if (!/^\d+$/.test(s)) return null;
+  if (s.length === 13) return gtinOK(s) ? s : null;
+  if (s.length === 12) return gtinOK(s) ? '0' + s : null;
+  if (s.length === 8) {
+    if (gtinOK(s)) return s;
+    if (s.charAt(0) === '0' || s.charAt(0) === '1') { var a = upcEtoA(s); return gtinOK(a) ? '0' + a : null; }
+  }
+  return null;
+}
+/* Turns an Open Food Facts product into the object that cleanLabel reads. */
+function offToLabel(p, code) {
+  p = p && typeof p === 'object' ? p : {};
+  var n = p.nutriments && typeof p.nutriments === 'object' ? p.nutriments : {};
+  var num = function (k) { var v = n[k]; if (v == null || v === '') return null; v = parseFloat(v); return isFinite(v) && v >= 0 ? v : null; };
+  var sq = parseFloat(p.serving_quantity), grams = isFinite(sq) && sq > 0 && sq <= 2000;
+  var perServing = grams || ['energy-kcal', 'energy-kj', 'proteins', 'carbohydrates', 'fat'].some(function (b) { return num(b + '_serving') != null; });
+  var pick = function (base, div) {
+    var v;
+    if (perServing) {
+      v = num(base + '_serving');
+      if (v == null && grams) { v = num(base + '_100g'); if (v != null) v = v * sq / 100; }
+    } else v = num(base + '_100g');
+    return v == null ? null : v / div;
+  };
+  var kcal = pick('energy-kcal', 1);
+  if (kcal == null) kcal = pick('energy-kj', 4.184);
+  if (kcal == null) kcal = pick('energy', 4.184);
+  var prot = pick('proteins', 1), carb = pick('carbohydrates', 1), fat = pick('fat', 1);
+  var brand = String(p.brands || '').split(',')[0].replace(/\s+/g, ' ').trim();
+  var pname = String(p.product_name || p.generic_name || '').replace(/\s+/g, ' ').trim();
+  var name = !pname ? brand : (brand && pname.toLowerCase().indexOf(brand.toLowerCase()) < 0 ? brand + ' ' + pname : pname);
+  var serving = perServing ? String(p.serving_size || '').replace(/\s+/g, ' ').trim().slice(0, 40) : '100 g';
+  if (perServing && !serving) serving = grams ? r1(sq) + ' g' : '1 serving';
+  return {
+    per100: !perServing,
+    raw: { panel: true, name: name.slice(0, 50), shortName: name.slice(0, 50), serving: serving, calories: kcal == null ? null : Math.round(kcal), protein: prot == null ? null : r1(prot), carbs: carb == null ? null : r1(carb), fat: fat == null ? null : r1(fat), upc: code }
+  };
+}
+
 /* ===== pure logic end ===== */
 </script>
 
@@ -1098,7 +1173,7 @@ function isPR(sessionsBefore, set) {
     $('scanbtn').hidden = !img; $('findbtn').hidden = !web; $('scanrow').hidden = !(img || web);
     var h = $('scanhint');
     h.hidden = !(S.sampleChecked && !S.sample);
-    if (!h.hidden) h.textContent = 'Label scanning is not available in this view. Open the app from Claude while signed in.';
+    if (!h.hidden) h.textContent = 'Reading label photos only works inside Claude. Scan a barcode here, or type the numbers from the package.';
   }
   function showP(mode) {
     ['find', 'busy', 'form'].forEach(function (k) { $('p' + k).hidden = k !== mode; });
@@ -1171,13 +1246,13 @@ function isPR(sessionsBefore, set) {
   }
   var FIELD = { cal: 'pcal', p: 'pp', c: 'pc', f: 'pf' };
   function openForm(lab, src, msg, sources) {
-    scan.src = src;
+    scan.src = src; scan.upc = lab.upc || null;
     $('pn').value = lab.name || ''; $('pserv').value = lab.serving || '';
     $('pcal').value = lab.cal == null ? '' : lab.cal; $('pp').value = lab.p == null ? '' : lab.p; $('pc').value = lab.c == null ? '' : lab.c; $('pf').value = lab.f == null ? '' : lab.f;
     $('pcount').value = '1'; $('pkeep').checked = true; $('perr').hidden = true;
     Object.keys(FIELD).forEach(function (k) { $(FIELD[k]).classList.toggle('warnf', src !== 'none' && lab.unclear.indexOf(k) >= 0); });
     $('pTitle').textContent = src === 'none' ? 'Add a product' : 'Check the numbers';
-    var lead = src === 'label' ? 'Read from your photo. Check each number against the package.' : src === 'web' ? 'Found on the web. Flavor or size can change the numbers, so check them against your package.' : '';
+    var lead = src === 'label' ? 'Read from your photo. Check each number against the package.' : src === 'web' ? 'Found on the web. Flavor or size can change the numbers, so check them against your package.' : src === 'off' ? 'Found in the Open Food Facts database. People add these numbers, so check them against your package.' : '';
     var tail = lab.est ? ' Calories were worked out from the macros.' : lab.check ? ' The calories do not match the macros, so check the label.' : '';
     $('pnote').textContent = [lead, msg].filter(Boolean).join(' ') + tail;
     var box = $('psrc'); box.textContent = ''; box.hidden = !(sources && sources.length);
@@ -1204,7 +1279,8 @@ function isPR(sessionsBefore, set) {
     var slug = productSlug(f.name) || ('item-' + Date.now());
     var d = { id: 'prod_' + slug, kind: 'product', name: f.name, cal: Math.round(f.cal), p: f.p == null ? null : r1(f.p), c: f.c == null ? null : r1(f.c), f: f.f == null ? null : r1(f.f), ts: Date.now() };
     if (f.serving) d.serving = f.serving;
-    if (src === 'label' || src === 'web') d.src = src;
+    if (src === 'label' || src === 'web' || src === 'off') d.src = src;
+    if (scan.upc) d.upc = scan.upc;
     return d;
   }
   function submitP(logIt) {
@@ -1277,6 +1353,157 @@ function isPR(sessionsBefore, set) {
     $('fbk').addEventListener('change', function () { var f = $('fbk').files && $('fbk').files[0]; $('fbk').value = ''; restoreFrom(f); });
   }
 
+  /* ---------- barcode ---------- */
+  var OFF_URL = 'https://world.openfoodfacts.org/api/v2/product/';
+  var OFF_FIELDS = 'code,product_name,generic_name,brands,quantity,serving_size,serving_quantity,nutriments';
+  var bar = { run: 0, stream: null, timer: 0, cv: null };
+  var ZXP = null;
+  function loadZX() {
+    if (ZXP) return ZXP;
+    ZXP = new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = 'zxing-reader.js';
+      s.onload = function () {
+        try {
+          var wasm = new URL('zxing_reader.wasm', location.href).href;
+          Promise.resolve(window.ZXingWASM.prepareZXingModule({ overrides: { locateFile: function (p, prefix) { return /\.wasm$/.test(p) ? wasm : prefix + p; } }, fireImmediately: true })).then(function () { res(window.ZXingWASM); }, rej);
+        } catch (e) { rej(e); }
+      };
+      s.onerror = function () { rej(new Error('load')); };
+      document.head.appendChild(s);
+    }).catch(function (e) { ZXP = null; throw e; });
+    return ZXP;
+  }
+  function pickCode(list) {
+    for (var i = 0; i < (list || []).length; i++) {
+      var r = list[i], c = r && r.isValid !== false ? normalizeBarcode(r.text) : null;
+      if (c) return c;
+    }
+    return null;
+  }
+  function readCode(input, hard) {
+    return loadZX().then(function (Z) {
+      return Z.readBarcodes(input, { formats: ['EAN13', 'EAN8', 'UPCA', 'UPCE'], tryHarder: !!hard, maxNumberOfSymbols: 4 });
+    }).then(pickCode);
+  }
+  function barNote(t) { $('bnote').textContent = t; }
+  function stopCam() {
+    bar.run++; clearTimeout(bar.timer);
+    if (bar.stream) { bar.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); bar.stream = null; }
+    var v = $('bvid'); try { v.pause(); } catch (e) {} v.srcObject = null;
+  }
+  function closeBar() { stopCam(); $('bscrim').hidden = true; }
+  function camFail(msg) { stopCam(); $('bcam').hidden = true; barNote(msg); }
+  function openBar(typeOnly) {
+    scan.id++;
+    if (scan.ctl) { try { scan.ctl.abort(); } catch (e) {} scan.ctl = null; }
+    $('pscrim').hidden = true; stopCam();
+    $('bcode').value = ''; $('bcam').hidden = true; $('bscrim').hidden = false;
+    if (typeOnly) { barNote('Type the number printed under the barcode.'); $('bcode').focus(); return; }
+    barNote('Starting the camera.');
+    startCam();
+  }
+  function startCam() {
+    var run = ++bar.run, md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) { camFail('The camera is not available here. Take a photo instead, or type the number.'); return; }
+    var ready = loadZX().then(function () { return true; }, function () { return false; });
+    md.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }).then(function (stream) {
+      if (run !== bar.run) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      bar.stream = stream;
+      var v = $('bvid'); v.muted = true; v.srcObject = stream; $('bcam').hidden = false;
+      barNote('Point the camera at the barcode and hold it steady.');
+      return Promise.resolve(v.play()).catch(function () {}).then(function () { return ready; }).then(function (ok) {
+        if (run !== bar.run) return;
+        if (!ok) { camFail('The barcode reader did not load. Check your connection, or type the number.'); return; }
+        loop(run);
+      });
+    }, function (err) {
+      if (run !== bar.run) return;
+      camFail(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError') ? 'Camera access is off. Take a photo instead, or type the number.' : 'The camera did not open. Take a photo instead, or type the number.');
+    });
+  }
+  function loop(run) {
+    if (run !== bar.run) return;
+    var v = $('bvid');
+    if (v.readyState < 2 || !v.videoWidth) { bar.timer = setTimeout(function () { loop(run); }, 150); return; }
+    var sc = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight)), w = Math.round(v.videoWidth * sc), h = Math.round(v.videoHeight * sc);
+    var cv = bar.cv || (bar.cv = document.createElement('canvas'));
+    cv.width = w; cv.height = h;
+    var cx = cv.getContext('2d', { willReadFrequently: true }), img;
+    try { cx.drawImage(v, 0, 0, w, h); img = cx.getImageData(0, 0, w, h); } catch (e) { camFail('The camera picture could not be read. Take a photo instead, or type the number.'); return; }
+    readCode(img, false).then(function (code) {
+      if (run !== bar.run) return;
+      if (code) { closeBar(); lookupCode(code); return; }
+      bar.timer = setTimeout(function () { loop(run); }, 100);
+    }, function () { if (run === bar.run) camFail('The barcode reader stopped. Take a photo instead, or type the number.'); });
+  }
+  function barPhoto(file) {
+    if (!file) return;
+    if (file.type && file.type.indexOf('image/') !== 0) { toast('Choose an image file.'); return; }
+    stopCam(); $('bcam').hidden = true; barNote('Reading the photo.');
+    var run = ++bar.run;
+    processImage(file, 2000, 0.9).then(function (r) {
+      return readCode(r.canvas.getContext('2d').getImageData(0, 0, r.canvas.width, r.canvas.height), true);
+    }).then(function (code) {
+      if (run !== bar.run) return;
+      if (code) { closeBar(); lookupCode(code); return; }
+      barNote('I could not find a barcode in that photo. Take it closer, with the bars flat and in focus, or type the number.');
+    }, function () { if (run === bar.run) barNote('I could not read that photo. Try again, or type the number.'); });
+  }
+  function goCode() {
+    var code = normalizeBarcode($('bcode').value);
+    if (!code) { barNote('That number does not look right. Type every digit under the bars.'); $('bcode').focus(); return; }
+    closeBar(); lookupCode(code);
+  }
+  function findByUpc(code) {
+    var best = null;
+    Object.keys(S.main).forEach(function (k) {
+      var d = S.main[k];
+      if (d && d.kind === 'product' && d.upc === code && (!best || (d.ts || 0) > (best.ts || 0))) best = d;
+    });
+    return best;
+  }
+  function withUpc(lab, code) { lab.upc = code; return lab; }
+  function lookupCode(code) {
+    var id = ++scan.id, saved = findByUpc(code);
+    if (saved) {
+      openForm({ name: saved.name, serving: saved.serving || '', cal: saved.cal, p: saved.p, c: saved.c, f: saved.f, est: false, check: false, unclear: [], upc: code, panel: true }, 'saved', 'This is the product you saved before.', []);
+      return;
+    }
+    $('pTitle').textContent = 'Looking up the barcode'; $('pnote').textContent = 'Checking the food database for ' + code + '.'; showP('busy');
+    var ctl = new AbortController(), timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 15000);
+    scan.ctl = ctl;
+    var done = function () { clearTimeout(timer); if (scan.ctl === ctl) scan.ctl = null; };
+    fetch(OFF_URL + code + '.json?fields=' + OFF_FIELDS, { signal: ctl.signal }).then(function (r) {
+      if (r.status === 404) return r.json().catch(function () { return { status: 0 }; });
+      if (!r.ok) throw new Error('http');
+      return r.json();
+    }).then(function (j) {
+      done(); if (id !== scan.id) return;
+      var p = j && j.status === 1 && j.product && typeof j.product === 'object' ? j.product : null;
+      if (!p) { openForm(withUpc(blankLabel(''), code), 'none', 'That barcode is not in the food database. Type the numbers from the package and I will remember this barcode.', []); return; }
+      var m = offToLabel(p, code), lab = cleanLabel(m.raw), link = [{ url: 'https://world.openfoodfacts.org/product/' + code, title: 'Open Food Facts page' }];
+      lab.upc = code;
+      if (!hasNumbers(lab)) { openForm(lab, 'none', 'The database has this product but no nutrition numbers. Type them from the package.', link); return; }
+      openForm(lab, 'off', m.per100 ? 'The package serving size is not listed, so these numbers are for 100 g. Enter 0.6 servings if you ate 60 g.' : '', link);
+    }).catch(function () {
+      done(); if (id !== scan.id) return;
+      openForm(withUpc(blankLabel(''), code), 'none', 'I could not reach the food database. Check your connection, or type the numbers from the package.', []);
+    });
+  }
+  function wireBarcode() {
+    $('barbtn').onclick = function () { openBar(false); };
+    $('bartype').onclick = function () { openBar(true); };
+    $('bcancel').onclick = closeBar;
+    $('bscrim').onclick = function (e) { if (e.target === $('bscrim')) closeBar(); };
+    $('bphoto').onclick = function () { $('fbar').click(); };
+    $('fbar').addEventListener('change', function () { var f = $('fbar').files && $('fbar').files[0]; $('fbar').value = ''; barPhoto(f); });
+    $('bgo').onclick = goCode;
+    $('bcode').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goCode(); } });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('bscrim').hidden) closeBar(); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden && !$('bscrim').hidden) closeBar(); });
+  }
+
   /* ---------- settings ---------- */
   function openSettings() {
     var T = targets();
@@ -1328,6 +1555,7 @@ function isPR(sessionsBefore, set) {
     $('scanbtn').onclick = function () { $('fscan').click(); };
     $('fscan').addEventListener('change', function () { var f = $('fscan').files && $('fscan').files[0]; $('fscan').value = ''; startScan(f); });
     $('findbtn').onclick = openFind;
+    wireBarcode();
     $('pfgo').onclick = goFind;
     $('pq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goFind(); } });
     ['pfcancel', 'pbcancel', 'pcancel'].forEach(function (id) { $(id).onclick = closeP; });

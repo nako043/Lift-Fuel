@@ -1,7 +1,10 @@
-var CACHE = 'lift-fuel-v1';
+var CACHE = 'lift-fuel-v2';
 var CORE = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+var EXTRA = ['zxing-reader.js', 'zxing_reader.wasm'];
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(CORE); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    return c.addAll(CORE).then(function () { return Promise.all(EXTRA.map(function (u) { return c.add(u).catch(function () {}); })); });
+  }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) {
