@@ -360,6 +360,9 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
 .bcam{position:relative;margin:12px 0;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:4/3}
 .bcam[hidden]{display:none}
 .bcam video{display:block;width:100%;height:100%;object-fit:cover}
+.fsrch{margin:8px 0 6px}
+#fsearch{-webkit-appearance:none;appearance:none}
+#foodmore{width:100%;margin-top:10px;height:44px}
 .bline{position:absolute;left:10%;right:10%;top:50%;height:2px;margin-top:-1px;background:rgba(255,70,70,.9);pointer-events:none}
 </style>
 <div id="bscrim" class="scrim" hidden>
@@ -681,6 +684,14 @@ function offToLabel(p, code) {
     raw: { panel: true, name: name.slice(0, 50), shortName: name.slice(0, 50), serving: serving, calories: kcal == null ? null : Math.round(kcal), protein: prot == null ? null : r1(prot), carbs: carb == null ? null : r1(carb), fat: fat == null ? null : r1(fat), upc: code }
   };
 }
+/* ---- food search ---- */
+function foodMatches(f, q) {
+  var norm = function (s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+  var words = norm(q).split(' ').filter(Boolean);
+  if (!words.length) return true;
+  var hay = norm(f && f.name);
+  return words.every(function (w) { return hay.indexOf(w) >= 0; });
+}
 
 /* ===== pure logic end ===== */
 </script>
@@ -877,19 +888,6 @@ function offToLabel(p, code) {
       '<span class="chip"><i style="background:var(--ink)"></i>' + fmt(p.cal) + ' cal' + (p.est ? ' (calculated)' : '') + '</span>' +
       c('Protein', p.p, 'var(--protein)') + c('Carbs', p.c, 'var(--carbs)') + c('Fat', p.f, 'var(--fat)');
   }
-  function renderFoods() {
-    var box = $('foods'), list = products();
-    box.hidden = !list.length;
-    if (!list.length) return;
-    var a = document.activeElement;
-    if (a && box.contains(a) && /INPUT/.test(a.tagName)) return;
-    box.innerHTML = '<h2>My foods</h2><div class="foods">' + list.map(function (f) {
-      return '<div class="food"><div><div class="mn">' + esc(f.name) + '</div><div class="mm">' + (f.serving ? esc(f.serving) + ' · ' : 'Per serving ') + esc(entryLine(f)) + '</div></div>' +
-        '<input class="sv" inputmode="decimal" autocomplete="off" data-sv="' + esc(f.id) + '" aria-label="Servings of ' + esc(f.name) + '" value="' + esc(UI.serv[f.id] || '1') + '">' +
-        '<button class="ghost" type="button" data-logfood="' + esc(f.id) + '">Add</button>' +
-        '<button class="icon del" type="button" data-delfood="' + esc(f.id) + '" aria-label="Delete ' + esc(f.name) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
-    }).join('') + '</div>';
-  }
   function saveFood() {
     var ta = $('say'), p = parseEntry(ta.value, products());
     if (p.cal === undefined || !p.name || p.product || isLabelName(p.name) || S.mode === 'init') return;
@@ -900,7 +898,7 @@ function offToLabel(p, code) {
     var doc = { id: 'prod_' + slug, kind: 'product', name: p.name, cal: Math.round(p.cal / k), p: per(p.p), c: per(p.c), f: per(p.f), ts: Date.now() };
     if (dictOn && dict) { try { dict.stop(); } catch (e) {} }
     persist('main', doc.id, doc);
-    ta.value = ''; dictBase = '';
+    ta.value = ''; dictBase = ''; clearFoodSearch();
     toast('Saved ' + p.name + ' as a food');
     schedule();
   }
@@ -1290,7 +1288,7 @@ function offToLabel(p, code) {
     if (logIt && n == null) { err.textContent = 'Enter servings like 1, 1.5, or half.'; err.hidden = false; $('pcount').focus(); return; }
     if (S.mode === 'init') { err.textContent = 'Still connecting. Try again in a moment.'; err.hidden = false; return; }
     var keep = !logIt || $('pkeep').checked, src = scan.src, doc = productDoc(f, src);
-    if (keep) persist('main', doc.id, doc);
+    if (keep) { persist('main', doc.id, doc); clearFoodSearch(); }
     if (logIt) { var t = scaleFood(f, n); addFood({ name: f.name, cal: t.cal, p: t.p, c: t.c, f: t.f, servings: n, est: f.est }); }
     closeP();
     if (!logIt) toast('Saved ' + f.name + ' as a food');
@@ -1504,6 +1502,39 @@ function offToLabel(p, code) {
     document.addEventListener('visibilitychange', function () { if (document.hidden && !$('bscrim').hidden) closeBar(); });
   }
 
+  /* ---------- my foods search ---------- */
+  var FOOD_CAP = 6;
+  function foodRow(f) {
+    return '<div class="food"><div><div class="mn">' + esc(f.name) + '</div><div class="mm">' + (f.serving ? esc(f.serving) + ' · ' : 'Per serving ') + esc(entryLine(f)) + '</div></div>' +
+      '<input class="sv" inputmode="decimal" autocomplete="off" data-sv="' + esc(f.id) + '" aria-label="Servings of ' + esc(f.name) + '" value="' + esc(UI.serv[f.id] || '1') + '">' +
+      '<button class="ghost" type="button" data-logfood="' + esc(f.id) + '">Add</button>' +
+      '<button class="icon del" type="button" data-delfood="' + esc(f.id) + '" aria-label="Delete ' + esc(f.name) + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>';
+  }
+  function renderFoods() {
+    var box = $('foods'), all = products();
+    box.hidden = !all.length;
+    if (!all.length) return;
+    var a = document.activeElement;
+    if (a && box.contains(a) && a.id !== 'fsearch' && /INPUT/.test(a.tagName)) return;
+    if (!$('fsearch')) {
+      box.innerHTML = '<h2>My foods</h2><div class="sf fsrch"><input id="fsearch" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search my foods" aria-label="Search my foods"></div><div id="foodlist" class="foods"></div><p id="foodnone" class="hint" style="margin:10px 0 0" hidden>No saved food matches that.</p><button id="foodmore" class="ghost" type="button" hidden></button>';
+      $('fsearch').value = UI.fq || '';
+    }
+    var q = (UI.fq || '').trim(), hits = all.filter(function (f) { return foodMatches(f, q); });
+    var collapsed = !q && !UI.allFoods && hits.length > FOOD_CAP, shown = collapsed ? hits.slice(0, FOOD_CAP) : hits;
+    $('foodlist').innerHTML = shown.map(foodRow).join('');
+    $('foodnone').hidden = hits.length > 0;
+    var more = $('foodmore');
+    more.hidden = !!q || hits.length <= FOOD_CAP;
+    more.textContent = collapsed ? 'Show all ' + hits.length + ' foods' : 'Show fewer';
+  }
+  function clearFoodSearch() { UI.fq = ''; var s = $('fsearch'); if (s) s.value = ''; }
+  function wireFoodSearch() {
+    $('foods').addEventListener('input', function (e) { if (e.target.id === 'fsearch') { UI.fq = e.target.value; renderFoods(); } });
+    $('foods').addEventListener('keydown', function (e) { if (e.target.id === 'fsearch' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+    $('foods').addEventListener('click', function (e) { if (e.target.id === 'foodmore') { UI.allFoods = !UI.allFoods; renderFoods(); } });
+  }
+
   /* ---------- settings ---------- */
   function openSettings() {
     var T = targets();
@@ -1556,6 +1587,7 @@ function offToLabel(p, code) {
     $('fscan').addEventListener('change', function () { var f = $('fscan').files && $('fscan').files[0]; $('fscan').value = ''; startScan(f); });
     $('findbtn').onclick = openFind;
     wireBarcode();
+    wireFoodSearch();
     $('pfgo').onclick = goFind;
     $('pq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goFind(); } });
     ['pfcancel', 'pbcancel', 'pcancel'].forEach(function (id) { $(id).onclick = closeP; });
