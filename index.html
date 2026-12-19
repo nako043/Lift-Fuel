@@ -140,6 +140,7 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
       <div id="scanrow" class="actrow two" style="margin-top:8px" hidden><button id="scanbtn" class="ghost" type="button" hidden>Scan label</button><button id="findbtn" class="ghost" type="button" hidden>Find product</button></div>
       <input id="fscan" type="file" accept="image/*" hidden aria-label="Photo of a nutrition label or package">
       <div id="barrow" class="actrow two" style="margin-top:8px"><button id="barbtn" class="ghost" type="button">Scan barcode</button><button id="bartype" class="ghost" type="button">Type barcode</button></div>
+      <div id="srchrow" class="actrow two" style="margin-top:8px"><button id="srchbtn" class="ghost" type="button">Search products</button></div>
       <p id="scanhint" class="hint" style="margin:10px 0 0" hidden></p>
       <p class="hint" style="margin:10px 0 0">Save as food keeps the numbers as one serving. After that, say something like "2 servings of whey protein".</p>
     </div>
@@ -373,6 +374,20 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
     <div class="sf" style="margin:12px 0"><label for="bcode">Or type the number under the bars</label><input id="bcode" inputmode="numeric" autocomplete="off" placeholder="0123456789012"></div>
     <div class="sheetbtns"><button id="bcancel" class="ghost" type="button">Cancel</button><button id="bphoto" class="ghost" type="button">Take photo</button><button id="bgo" class="primary" type="button">Look up</button></div>
     <input id="fbar" type="file" accept="image/*" hidden aria-label="Photo of a barcode">
+  </div>
+</div>
+<style>
+.sres{display:block;width:100%;text-align:left;padding:10px 12px;margin-top:8px;border:1px solid var(--line);background:var(--soft);border-radius:10px;font:inherit;color:inherit;cursor:pointer}
+.sres .mn,.sres .mm{display:block}
+</style>
+<div id="sscrim" class="scrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sTitle">
+    <h2 id="sTitle">Search products</h2>
+    <div class="sf" style="margin:10px 0 0"><label for="sq">Product name</label><input id="sq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Quest protein bar"></div>
+    <label class="chk" style="margin:10px 0"><input type="checkbox" id="sus" checked>United States products only</label>
+    <p id="snote" class="hint" style="margin:0" role="status"></p>
+    <div id="slist"></div>
+    <div class="sheetbtns" style="margin-top:12px"><button id="sclose" class="ghost" type="button">Close</button><button id="sgo" class="primary" type="button">Search</button></div>
   </div>
 </div>
 <div id="viewer" class="scrim" hidden>
@@ -691,6 +706,28 @@ function foodMatches(f, q) {
   if (!words.length) return true;
   var hay = norm(f && f.name);
   return words.every(function (w) { return hay.indexOf(w) >= 0; });
+}
+/* ---- product search ---- */
+function cleanSearchText(s) {
+  return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9\u00c0-\u024f'\s]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+function searchProduct(h) {
+  h = h && typeof h === 'object' ? h : {};
+  var b = Array.isArray(h.brands) ? h.brands : String(h.brands || '').split(',');
+  b = b.map(function (x) { return String(x).replace(/^[a-z]{2}:/i, '').trim(); }).filter(Boolean);
+  return { code: String(h.code || ''), product_name: h.product_name, brands: b.join(', '), serving_size: h.serving_size, serving_quantity: h.serving_quantity, nutriments: h.nutriments };
+}
+function searchResults(json, max) {
+  var out = [], seen = {}, hits = json && Array.isArray(json.hits) ? json.hits : [];
+  for (var i = 0; i < hits.length && out.length < (max || 10); i++) {
+    var p = searchProduct(hits[i]), code = normalizeBarcode(p.code), m = offToLabel(p, code), lab = cleanLabel(m.raw);
+    if (!lab.name || !hasNumbers(lab)) continue;
+    var key = [lab.name.toLowerCase(), lab.cal, lab.p, lab.c, lab.f, lab.serving].join('|');
+    if (seen[key]) continue;
+    seen[key] = 1;
+    out.push({ code: code, lab: lab, per100: m.per100 });
+  }
+  return out;
 }
 
 /* ===== pure logic end ===== */
@@ -1535,6 +1572,79 @@ function foodMatches(f, q) {
     $('foods').addEventListener('click', function (e) { if (e.target.id === 'foodmore') { UI.allFoods = !UI.allFoods; renderFoods(); } });
   }
 
+  /* ---------- product search ---------- */
+  var SEARCH_URL = 'https://search.openfoodfacts.org/search';
+  var srch = { run: 0, ctl: null, hits: [] };
+  function usOnly() { try { return localStorage.getItem('liftfuel.us') !== '0'; } catch (e) { return true; } }
+  function sNote(t) { $('snote').textContent = t; }
+  function openSearch() {
+    scan.id++;
+    if (scan.ctl) { try { scan.ctl.abort(); } catch (e) {} scan.ctl = null; }
+    $('pscrim').hidden = true;
+    if (!$('bscrim').hidden) closeBar();
+    srch.run++; srch.hits = []; $('slist').innerHTML = ''; $('sgo').disabled = false; $('sus').checked = usOnly();
+    sNote('Type a product name and tap Search.');
+    $('sscrim').hidden = false; $('sq').focus();
+  }
+  function closeSearch() {
+    srch.run++;
+    if (srch.ctl) { try { srch.ctl.abort(); } catch (e) {} srch.ctl = null; }
+    $('sgo').disabled = false; $('sscrim').hidden = true;
+  }
+  function resultLine(r) {
+    return (r.per100 ? 'Per 100 g' : r.lab.serving) + ' · ' + fmt(r.lab.cal) + ' cal' + (r.lab.p != null ? ' · P ' + r.lab.p : '');
+  }
+  function runSearch() {
+    var text = cleanSearchText($('sq').value);
+    if (!text) { sNote('Type a product name first.'); $('sq').focus(); return; }
+    $('sq').blur();
+    var us = $('sus').checked, run = ++srch.run;
+    if (srch.ctl) { try { srch.ctl.abort(); } catch (e) {} }
+    var ctl = new AbortController(), timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 15000);
+    srch.ctl = ctl; srch.hits = []; $('slist').innerHTML = ''; sNote('Searching.'); $('sgo').disabled = true;
+    var qs = new URLSearchParams({ q: text + (us ? ' countries:"en:united-states"' : ''), page_size: '25', langs: 'en', fields: 'code,product_name,brands,serving_size,serving_quantity,nutriments' });
+    var finish = function () { clearTimeout(timer); if (srch.ctl === ctl) srch.ctl = null; if (run === srch.run) $('sgo').disabled = false; };
+    fetch(SEARCH_URL + '?' + qs.toString(), { signal: ctl.signal }).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      finish(); if (run !== srch.run) return;
+      var res = searchResults(j, 10); srch.hits = res;
+      if (!res.length) { sNote(us ? 'Nothing with nutrition numbers came up. Try fewer words, or turn off United States only.' : 'Nothing with nutrition numbers came up. Try fewer words.'); return; }
+      sNote('Tap a food to check its numbers.');
+      $('slist').innerHTML = res.map(function (r, i) {
+        return '<button type="button" class="sres" data-i="' + i + '"><span class="mn">' + esc(r.lab.name) + '</span><span class="mm">' + esc(resultLine(r)) + '</span></button>';
+      }).join('');
+    }).catch(function (err) {
+      finish(); if (run !== srch.run) return;
+      if (err && err.name === 'AbortError') sNote('The food database took too long. Try again.');
+      else if (err && /^http/.test(err.message || '')) sNote('The food database could not search right now. Try again in a minute.');
+      else sNote('I could not reach the food database. Check your connection and try again.');
+    });
+  }
+  function openProduct(r) {
+    var lab = r.lab, link = r.code ? [{ url: 'https://world.openfoodfacts.org/product/' + r.code, title: 'Open Food Facts page' }] : [];
+    lab.upc = r.code || null;
+    openForm(lab, 'off', r.per100 ? 'The package serving size is not listed, so these numbers are for 100 g. Enter 0.6 servings if you ate 60 g.' : '', link);
+  }
+  function wireProductSearch() {
+    $('srchbtn').onclick = openSearch;
+    $('sclose').onclick = closeSearch;
+    $('sscrim').onclick = function (e) { if (e.target === $('sscrim')) closeSearch(); };
+    $('sgo').onclick = runSearch;
+    $('sq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
+    $('sus').addEventListener('change', function () {
+      try { localStorage.setItem('liftfuel.us', $('sus').checked ? '1' : '0'); } catch (e) {}
+      if (cleanSearchText($('sq').value)) runSearch();
+    });
+    $('slist').addEventListener('click', function (e) {
+      var b = e.target.closest('.sres'), r = b && srch.hits[+b.getAttribute('data-i')];
+      if (!r) return;
+      closeSearch(); openProduct(r);
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('sscrim').hidden) closeSearch(); });
+  }
+
   /* ---------- settings ---------- */
   function openSettings() {
     var T = targets();
@@ -1588,6 +1698,7 @@ function foodMatches(f, q) {
     $('findbtn').onclick = openFind;
     wireBarcode();
     wireFoodSearch();
+    wireProductSearch();
     $('pfgo').onclick = goFind;
     $('pq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goFind(); } });
     ['pfcancel', 'pbcancel', 'pcancel'].forEach(function (id) { $(id).onclick = closeP; });
