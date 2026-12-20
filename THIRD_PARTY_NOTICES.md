@@ -20,3 +20,5 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## Food data
 
 Product lookups use Open Food Facts (https://world.openfoodfacts.org). Its data is available under the Open Database License. The check sheet links back to the product page when a number comes from there.
+
+foods.json is built from the USDA FoodData Central SR Legacy dataset (2018), which is in the public domain.
