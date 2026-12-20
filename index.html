@@ -98,6 +98,7 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
   <section id="p-food" class="pane">
     <div id="photobanner" class="card" hidden></div>
     <div id="hero" class="card"></div>
+    <div id="micros" class="card" hidden></div>
 
     <style>
     .saybox{position:relative}
@@ -346,7 +347,7 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
         <div class="sf"><label for="pcal">Calories</label><input id="pcal" inputmode="decimal" autocomplete="off"></div>
         <div class="sf"><label for="pp">Protein (g)</label><input id="pp" inputmode="decimal" autocomplete="off"></div>
         <div class="sf"><label for="pc">Carbs (g)</label><input id="pc" inputmode="decimal" autocomplete="off"></div>
-        <div class="sf"><label for="pf">Fat (g)</label><input id="pf" inputmode="decimal" autocomplete="off"></div>
+        <div class="sf"><label for="pf">Fat (g)</label><input id="pf" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_fi">Fiber (g)</label><input id="px_fi" inputmode="decimal" autocomplete="off"></div><div class="sf"></div><details id="pmore" class="pmore" style="grid-column:1/-1"><summary>Sugar, sodium, vitamins and minerals</summary><div class="grid2" style="margin-top:10px"><div class="sf"><label for="px_su">Sugar (g)</label><input id="px_su" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_na">Sodium (mg)</label><input id="px_na" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_ca">Calcium (mg)</label><input id="px_ca" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_fe">Iron (mg)</label><input id="px_fe" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_k">Potassium (mg)</label><input id="px_k" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_mg">Magnesium (mg)</label><input id="px_mg" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_zn">Zinc (mg)</label><input id="px_zn" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_va">Vitamin A (mcg)</label><input id="px_va" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_vc">Vitamin C (mg)</label><input id="px_vc" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_vd">Vitamin D (mcg)</label><input id="px_vd" inputmode="decimal" autocomplete="off"></div><div class="sf"><label for="px_b12">Vitamin B12 (mcg)</label><input id="px_b12" inputmode="decimal" autocomplete="off"></div></div></details>
         <div class="sf" style="grid-column:1/-1"><label for="pcount">How many servings</label><input id="pcount" autocomplete="off" value="1"></div>
       </div>
       <div id="ptot" class="parsed" aria-live="polite"></div>
@@ -357,6 +358,19 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
     </div>
   </div>
 </div>
+<style>
+.foldbar{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.foldbar .ft{font:600 15px/1.2 var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.foldbar .fc{margin-left:auto;font-size:14px;color:var(--muted)}
+.foldbar svg{width:22px;height:22px;flex:none;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+.foldbar[aria-expanded=true] svg{transform:rotate(180deg)}
+.foldbody{margin-top:8px}
+.xgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+.xr{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:8px 10px;background:var(--soft);border-radius:10px;font-size:14px}
+.xr b{white-space:nowrap}
+.xr span{color:var(--muted)}
+.pmore summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+</style>
 <style>
 .bcam{position:relative;margin:12px 0;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:4/3}
 .bcam[hidden]{display:none}
@@ -538,7 +552,7 @@ function parseEntry(raw, products) {
     var k = servings || (toks.length === 1 && toks[0].n !== undefined ? toks[0].n : 1);
     out.cal = Math.round((product.cal || 0) * k);
     ['p', 'c', 'f'].forEach(function (key) { if (product[key] != null) out[key] = Math.round(product[key] * k * 10) / 10; });
-    return { cal: out.cal, p: out.p, c: out.c, f: out.f, est: false, name: product.name, servings: k, product: product };
+    return { cal: out.cal, p: out.p, c: out.c, f: out.f, est: false, name: product.name, servings: k, product: product, x: scaleX(product.x, k) };
   }
   var nums = toks.filter(function (x) { return x.n !== undefined; });
   if (!hasExplicit && nums.length >= 1 && nums.length <= 4) {
@@ -606,6 +620,7 @@ function cleanLabel(raw) {
   else if (cal != null && p != null && c != null && f != null && Math.abs(4 * p + 4 * c + 9 * f - cal) > Math.max(40, cal * 0.3)) o.check = true;
   o.cal = cal == null ? null : Math.round(cal);
   o.p = p == null ? null : r1(p); o.c = c == null ? null : r1(c); o.f = f == null ? null : r1(f);
+  o.x = cleanX(raw.x);
   ['cal', 'p', 'c', 'f'].forEach(function (k) { if (o[k] == null) o.unclear.push(k); });
   (Array.isArray(raw.unclear) ? raw.unclear : []).forEach(function (u) {
     var k = /cal/i.test(u) ? 'cal' : /prot/i.test(u) ? 'p' : /carb/i.test(u) ? 'c' : /fat/i.test(u) ? 'f' : null;
@@ -615,7 +630,7 @@ function cleanLabel(raw) {
 }
 function scaleFood(f, n) {
   var m = function (v) { return v == null ? null : r1(v * n); };
-  return { cal: Math.round((f.cal || 0) * n), p: m(f.p), c: m(f.c), f: m(f.f) };
+  return { cal: Math.round((f.cal || 0) * n), p: m(f.p), c: m(f.c), f: m(f.f), x: scaleX(f.x, n) };
 }
 function productSlug(name) { return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40); }
 function dateWords(ds) { return parseYmd(ds).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
@@ -670,6 +685,15 @@ function normalizeBarcode(raw) {
   }
   return null;
 }
+function offX(pick) {
+  var x = {};
+  XK.forEach(function (d) {
+    var v = pick(d.off, 1);
+    if (v == null && d.k === 'na') { var salt = pick('salt', 1); if (salt != null) v = salt / 2.5; }
+    if (v != null) x[d.k] = v * d.m;
+  });
+  return cleanX(x);
+}
 /* Turns an Open Food Facts product into the object that cleanLabel reads. */
 function offToLabel(p, code) {
   p = p && typeof p === 'object' ? p : {};
@@ -696,7 +720,7 @@ function offToLabel(p, code) {
   if (perServing && !serving) serving = grams ? r1(sq) + ' g' : '1 serving';
   return {
     per100: !perServing,
-    raw: { panel: true, name: name.slice(0, 50), shortName: name.slice(0, 50), serving: serving, calories: kcal == null ? null : Math.round(kcal), protein: prot == null ? null : r1(prot), carbs: carb == null ? null : r1(carb), fat: fat == null ? null : r1(fat), upc: code }
+    raw: { x: offX(pick), panel: true, name: name.slice(0, 50), shortName: name.slice(0, 50), serving: serving, calories: kcal == null ? null : Math.round(kcal), protein: prot == null ? null : r1(prot), carbs: carb == null ? null : r1(carb), fat: fat == null ? null : r1(fat), upc: code }
   };
 }
 /* ---- food search ---- */
@@ -730,6 +754,55 @@ function searchResults(json, max) {
   return out;
 }
 
+/* ---- fiber, sugar, sodium, vitamins and minerals ---- */
+var XK = [
+  { k: 'fi', n: 'Fiber', u: 'g', max: 60, off: 'fiber', m: 1 },
+  { k: 'su', n: 'Sugar', u: 'g', max: 200, off: 'sugars', m: 1 },
+  { k: 'na', n: 'Sodium', u: 'mg', max: 10000, off: 'sodium', m: 1000 },
+  { k: 'ca', n: 'Calcium', u: 'mg', max: 3000, off: 'calcium', m: 1000 },
+  { k: 'fe', n: 'Iron', u: 'mg', max: 100, off: 'iron', m: 1000 },
+  { k: 'k', n: 'Potassium', u: 'mg', max: 10000, off: 'potassium', m: 1000 },
+  { k: 'mg', n: 'Magnesium', u: 'mg', max: 1500, off: 'magnesium', m: 1000 },
+  { k: 'zn', n: 'Zinc', u: 'mg', max: 100, off: 'zinc', m: 1000 },
+  { k: 'va', n: 'Vitamin A', u: 'mcg', max: 10000, off: 'vitamin-a', m: 1e6 },
+  { k: 'vc', n: 'Vitamin C', u: 'mg', max: 3000, off: 'vitamin-c', m: 1000 },
+  { k: 'vd', n: 'Vitamin D', u: 'mcg', max: 200, off: 'vitamin-d', m: 1e6 },
+  { k: 'b12', n: 'Vitamin B12', u: 'mcg', max: 500, off: 'vitamin-b12', m: 1e6 }
+];
+function xRound(d, v) {
+  if (d.u === 'g') return Math.round(v * 10) / 10;
+  if (v >= 100) return Math.round(v);
+  if (v >= 10) return Math.round(v * 10) / 10;
+  return Math.round(v * 100) / 100;
+}
+function cleanX(raw) {
+  var o = {};
+  if (!raw || typeof raw !== 'object') return o;
+  XK.forEach(function (d) { var v = numOrNull(raw[d.k]); if (v != null && v <= d.max) o[d.k] = xRound(d, v); });
+  return o;
+}
+function hasX(x) { return !!x && typeof x === 'object' && Object.keys(x).length > 0; }
+function scaleX(x, n) {
+  var o = {};
+  if (!x || typeof x !== 'object') return o;
+  XK.forEach(function (d) { var v = x[d.k]; if (v != null && isFinite(v)) o[d.k] = xRound(d, v * n); });
+  return o;
+}
+function sumX(list) {
+  var t = {}, n = 0;
+  (list || []).forEach(function (x) {
+    if (!hasX(x)) return;
+    n++;
+    XK.forEach(function (d) { if (x[d.k] != null && isFinite(x[d.k])) t[d.k] = (t[d.k] || 0) + x[d.k]; });
+  });
+  return { sum: t, n: n };
+}
+function showX(d, v) {
+  if (v == null) return '–';
+  var s = d.u === 'g' ? String(Math.round(v * 10) / 10) : (v >= 100 ? Math.round(v).toLocaleString('en-US') : String(Math.round(v * 10) / 10));
+  return s + ' ' + d.u;
+}
+
 /* ===== pure logic end ===== */
 </script>
 
@@ -754,8 +827,9 @@ function searchResults(json, max) {
   }
   function foodFor(ds) { return docs(S.main).filter(function (d) { return d.kind === 'food' && d.date === ds; }).sort(function (a, b) { return a.ts - b.ts; }); }
   function totalsFor(ds) {
-    var t = { cal: 0, p: 0, c: 0, f: 0, n: 0 };
-    foodFor(ds).forEach(function (e) { t.cal += e.cal || 0; t.p += e.p || 0; t.c += e.c || 0; t.f += e.f || 0; t.n++; });
+    var t = { cal: 0, p: 0, c: 0, f: 0, n: 0 }, xs = [];
+    foodFor(ds).forEach(function (e) { t.cal += e.cal || 0; t.p += e.p || 0; t.c += e.c || 0; t.f += e.f || 0; t.n++; xs.push(e.x); });
+    var sx = sumX(xs); t.x = sx.sum; t.xn = sx.n;
     return t;
   }
   function sessionsFor(exId, beforeDate, uptoDate) {
@@ -826,13 +900,15 @@ function searchResults(json, max) {
     $('hero').innerHTML =
       '<div class="heroTop"><div class="ring"><svg viewBox="0 0 130 130" role="img" aria-label="' + fmt(tot.cal) + ' of ' + fmt(T.cal) + ' calories eaten"><circle class="rtrack" cx="65" cy="65" r="52"/>' + fill + '</svg><div class="rc"><b>' + fmt(tot.cal) + '</b><span>eaten</span></div></div>' +
       '<div class="left"><div class="big' + (over ? ' over' : '') + '">' + fmt(Math.abs(left)) + '</div><div class="sub">' + (over ? 'calories over' : 'calories left') + '</div><div class="goal">Goal ' + fmt(T.cal) + (T.sunday ? ', Sunday plan' : '') + '</div></div></div>' +
-      '<div class="macros">' + macroRow('Protein', 'var(--protein)', tot.p, T.p, false) + macroRow('Carbs', 'var(--carbs)', tot.c, T.c, tot.c > T.c * 1.05) + macroRow('Fat', 'var(--fat)', tot.f, T.f, tot.f > T.f * 1.05) + '</div>';
+      '<div class="macros">' + macroRow('Protein', 'var(--protein)', tot.p, T.p, false) + macroRow('Carbs', 'var(--carbs)', tot.c, T.c, tot.c > T.c * 1.05) + macroRow('Fat', 'var(--fat)', tot.f, T.f, tot.f > T.f * 1.05) +
+      '<div class="mrow"><div class="mname">Fiber</div><div></div><div class="mval"><b>' + (tot.x.fi != null ? r1(tot.x.fi) : '0') + '</b> g</div></div></div>';
   }
   function entryLine(e) {
     var bits = [fmt(e.cal || 0) + ' cal'];
     if (e.p != null) bits.push('P ' + r1(e.p));
     if (e.c != null) bits.push('C ' + r1(e.c));
     if (e.f != null) bits.push('F ' + r1(e.f));
+    if (e.x && e.x.fi != null) bits.push('Fi ' + r1(e.x.fi));
     return bits.join(' · ') + (e.est ? ' (calories calculated)' : '');
   }
   function renderEntries() {
@@ -854,11 +930,11 @@ function searchResults(json, max) {
     box.hidden = !rec.length;
     if (rec.length) {
       var have = {}; products().forEach(function (x) { have[productSlug(x.name)] = 1; });
-      box.innerHTML = '<h2>Log again</h2><div class="recentwrap">' + rec.map(function (e) {
+      box.innerHTML = foldBar('recent', 'Log again', rec.length + ' recent', !!UI.openRecent) + (!UI.openRecent ? '' : '<div class="foldbody"><div class="recentwrap">' + rec.map(function (e) {
         var canKeep = e.name && productSlug(e.name) && !have[productSlug(e.name)] && !isLabelName(e.name);
         return '<div class="rec"><button class="again" type="button" data-again="' + esc(e.id) + '"><b>' + esc(e.name || 'Meal') + '</b><span>' + fmt(e.cal || 0) + ' cal' + (e.p != null ? ' · P ' + r1(e.p) : '') + '</span></button>' +
           (canKeep ? '<button class="keep" type="button" data-keep="' + esc(e.id) + '" aria-label="Save ' + esc(e.name) + ' as a food">Save</button>' : '') + '</div>';
-      }).join('') + '</div>';
+      }).join('') + '</div></div>');
     }
   }
   function renderWeek() {
@@ -942,6 +1018,7 @@ function searchResults(json, max) {
   function addFood(entry) {
     var ts = Date.now(), id = 'food_' + ts + '_' + Math.random().toString(36).slice(2, 6);
     var doc = { id: id, kind: 'food', date: selDate(), ts: ts, name: entry.name || '', cal: Math.round(entry.cal), p: entry.p == null ? null : r1(entry.p), c: entry.c == null ? null : r1(entry.c), f: entry.f == null ? null : r1(entry.f), est: !!entry.est };
+    if (hasX(entry.x)) doc.x = cleanX(entry.x);
     if (entry.servings != null) doc.servings = entry.servings;
     persist('main', id, doc);
     toast('Added ' + fmt(doc.cal) + ' calories');
@@ -1284,6 +1361,8 @@ function searchResults(json, max) {
     scan.src = src; scan.upc = lab.upc || null;
     $('pn').value = lab.name || ''; $('pserv').value = lab.serving || '';
     $('pcal').value = lab.cal == null ? '' : lab.cal; $('pp').value = lab.p == null ? '' : lab.p; $('pc').value = lab.c == null ? '' : lab.c; $('pf').value = lab.f == null ? '' : lab.f;
+    var xs = lab.x || {}; XK.forEach(function (d) { $('px_' + d.k).value = xs[d.k] == null ? '' : xs[d.k]; });
+    $('pmore').open = XK.some(function (d) { return d.k !== 'fi' && xs[d.k] != null; });
     $('pcount').value = '1'; $('pkeep').checked = true; $('perr').hidden = true;
     Object.keys(FIELD).forEach(function (k) { $(FIELD[k]).classList.toggle('warnf', src !== 'none' && lab.unclear.indexOf(k) >= 0); });
     $('pTitle').textContent = src === 'none' ? 'Add a product' : 'Check the numbers';
@@ -1299,6 +1378,7 @@ function searchResults(json, max) {
   function readForm() {
     var f = { name: $('pn').value.trim().slice(0, 60), serving: $('pserv').value.trim().slice(0, 40), cal: numOrNull($('pcal').value), p: numOrNull($('pp').value), c: numOrNull($('pc').value), f: numOrNull($('pf').value), est: false };
     if (f.cal == null && (f.p != null || f.c != null || f.f != null)) { f.cal = Math.round(4 * (f.p || 0) + 4 * (f.c || 0) + 9 * (f.f || 0)); f.est = true; }
+    f.x = readX();
     return f;
   }
   function updateP() {
@@ -1308,7 +1388,7 @@ function searchResults(json, max) {
     if (f.cal == null) { box.innerHTML = '<span class="chip warn">Add calories, or protein, carbs and fat.</span>'; return; }
     if (n == null) { box.innerHTML = '<span class="chip warn">Enter servings like 1, 1.5, or half.</span>'; return; }
     var t = scaleFood(f, n), c = function (l, v, col) { return v == null ? '' : '<span class="chip"><i style="background:' + col + '"></i>' + l + ' ' + r1(v) + '</span>'; };
-    box.innerHTML = '<span class="chip">' + r1(n) + (n === 1 ? ' serving' : ' servings') + '</span><span class="chip"><i style="background:var(--ink)"></i>' + fmt(t.cal) + ' cal</span>' + c('Protein', t.p, 'var(--protein)') + c('Carbs', t.c, 'var(--carbs)') + c('Fat', t.f, 'var(--fat)');
+    box.innerHTML = '<span class="chip">' + r1(n) + (n === 1 ? ' serving' : ' servings') + '</span><span class="chip"><i style="background:var(--ink)"></i>' + fmt(t.cal) + ' cal</span>' + c('Protein', t.p, 'var(--protein)') + c('Carbs', t.c, 'var(--carbs)') + c('Fat', t.f, 'var(--fat)') + c('Fiber', t.x && t.x.fi, 'var(--muted)');
   }
   function productDoc(f, src) {
     var slug = productSlug(f.name) || ('item-' + Date.now());
@@ -1316,6 +1396,7 @@ function searchResults(json, max) {
     if (f.serving) d.serving = f.serving;
     if (src === 'label' || src === 'web' || src === 'off') d.src = src;
     if (scan.upc) d.upc = scan.upc;
+    if (hasX(f.x)) d.x = f.x;
     return d;
   }
   function submitP(logIt) {
@@ -1326,7 +1407,7 @@ function searchResults(json, max) {
     if (S.mode === 'init') { err.textContent = 'Still connecting. Try again in a moment.'; err.hidden = false; return; }
     var keep = !logIt || $('pkeep').checked, src = scan.src, doc = productDoc(f, src);
     if (keep) { persist('main', doc.id, doc); clearFoodSearch(); }
-    if (logIt) { var t = scaleFood(f, n); addFood({ name: f.name, cal: t.cal, p: t.p, c: t.c, f: t.f, servings: n, est: f.est }); }
+    if (logIt) { var t = scaleFood(f, n); addFood({ name: f.name, cal: t.cal, p: t.p, c: t.c, f: t.f, x: t.x, servings: n, est: f.est }); }
     closeP();
     if (!logIt) toast('Saved ' + f.name + ' as a food');
     schedule();
@@ -1335,7 +1416,9 @@ function searchResults(json, max) {
     var e = S.main[id]; if (!e || !e.name || S.mode === 'init') return;
     var k = e.servings && e.servings > 0 ? e.servings : 1, per = function (v) { return v == null ? null : r1(v / k); };
     var slug = productSlug(e.name); if (!slug) return;
-    persist('main', 'prod_' + slug, { id: 'prod_' + slug, kind: 'product', name: e.name, cal: Math.round((e.cal || 0) / k), p: per(e.p), c: per(e.c), f: per(e.f), ts: Date.now() });
+    var pd = { id: 'prod_' + slug, kind: 'product', name: e.name, cal: Math.round((e.cal || 0) / k), p: per(e.p), c: per(e.c), f: per(e.f), ts: Date.now() };
+    if (hasX(e.x)) pd.x = scaleX(e.x, 1 / k);
+    persist('main', 'prod_' + slug, pd);
     toast('Saved ' + e.name + ' as a food'); schedule();
   }
 
@@ -1502,7 +1585,7 @@ function searchResults(json, max) {
   function lookupCode(code) {
     var id = ++scan.id, saved = findByUpc(code);
     if (saved) {
-      openForm({ name: saved.name, serving: saved.serving || '', cal: saved.cal, p: saved.p, c: saved.c, f: saved.f, est: false, check: false, unclear: [], upc: code, panel: true }, 'saved', 'This is the product you saved before.', []);
+      openForm({ name: saved.name, serving: saved.serving || '', cal: saved.cal, p: saved.p, c: saved.c, f: saved.f, x: saved.x, est: false, check: false, unclear: [], upc: code, panel: true }, 'saved', 'This is the product you saved before.', []);
       return;
     }
     $('pTitle').textContent = 'Looking up the barcode'; $('pnote').textContent = 'Checking the food database for ' + code + '.'; showP('busy');
@@ -1551,12 +1634,20 @@ function searchResults(json, max) {
     var box = $('foods'), all = products();
     box.hidden = !all.length;
     if (!all.length) return;
+    var cnt = all.length + (all.length === 1 ? ' food' : ' foods');
+    if (!UI.openFoods) {
+      if (box.dataset.state !== 'closed') { box.dataset.state = 'closed'; box.innerHTML = foldBar('foods', 'My foods', cnt, false); }
+      else box.querySelector('.fc').textContent = cnt;
+      return;
+    }
     var a = document.activeElement;
     if (a && box.contains(a) && a.id !== 'fsearch' && /INPUT/.test(a.tagName)) return;
-    if (!$('fsearch')) {
-      box.innerHTML = '<h2>My foods</h2><div class="sf fsrch"><input id="fsearch" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search my foods" aria-label="Search my foods"></div><div id="foodlist" class="foods"></div><p id="foodnone" class="hint" style="margin:10px 0 0" hidden>No saved food matches that.</p><button id="foodmore" class="ghost" type="button" hidden></button>';
+    if (box.dataset.state !== 'open' || !$('fsearch')) {
+      box.dataset.state = 'open';
+      box.innerHTML = foldBar('foods', 'My foods', cnt, true) + '<div class="foldbody"><div class="sf fsrch"><input id="fsearch" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search my foods" aria-label="Search my foods"></div><div id="foodlist" class="foods"></div><p id="foodnone" class="hint" style="margin:10px 0 0" hidden>No saved food matches that.</p><button id="foodmore" class="ghost" type="button" hidden></button></div>';
       $('fsearch').value = UI.fq || '';
     }
+    box.querySelector('.fc').textContent = cnt;
     var q = (UI.fq || '').trim(), hits = all.filter(function (f) { return foodMatches(f, q); });
     var collapsed = !q && !UI.allFoods && hits.length > FOOD_CAP, shown = collapsed ? hits.slice(0, FOOD_CAP) : hits;
     $('foodlist').innerHTML = shown.map(foodRow).join('');
@@ -1569,7 +1660,10 @@ function searchResults(json, max) {
   function wireFoodSearch() {
     $('foods').addEventListener('input', function (e) { if (e.target.id === 'fsearch') { UI.fq = e.target.value; renderFoods(); } });
     $('foods').addEventListener('keydown', function (e) { if (e.target.id === 'fsearch' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
-    $('foods').addEventListener('click', function (e) { if (e.target.id === 'foodmore') { UI.allFoods = !UI.allFoods; renderFoods(); } });
+    $('foods').addEventListener('click', function (e) {
+      if (e.target.closest('[data-fold]')) { UI.openFoods = !UI.openFoods; renderFoods(); if (UI.openFoods && $('fsearch')) $('fsearch').focus(); return; }
+      if (e.target.id === 'foodmore') { UI.allFoods = !UI.allFoods; renderFoods(); }
+    });
   }
 
   /* ---------- product search ---------- */
@@ -1626,6 +1720,7 @@ function searchResults(json, max) {
     var lab = r.lab, link = r.code ? [{ url: 'https://world.openfoodfacts.org/product/' + r.code, title: 'Open Food Facts page' }] : [];
     lab.upc = r.code || null;
     openForm(lab, 'off', r.per100 ? 'The package serving size is not listed, so these numbers are for 100 g. Enter 0.6 servings if you ate 60 g.' : '', link);
+    enrichX(r);
   }
   function wireProductSearch() {
     $('srchbtn').onclick = openSearch;
@@ -1645,6 +1740,50 @@ function searchResults(json, max) {
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('sscrim').hidden) closeSearch(); });
   }
 
+  /* ---------- fiber and micronutrients ---------- */
+  function foldBar(id, title, count, open) {
+    return '<button class="foldbar" type="button" data-fold="' + id + '" aria-expanded="' + (open ? 'true' : 'false') + '"><span class="ft">' + title + '</span><span class="fc">' + esc(count) + '</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></button>';
+  }
+  function readX() {
+    var raw = {};
+    XK.forEach(function (d) { var el = $('px_' + d.k); raw[d.k] = el ? el.value : ''; });
+    return cleanX(raw);
+  }
+  function renderMicros() {
+    var box = $('micros'), ds = selDate(), tot = totalsFor(ds);
+    box.hidden = !tot.n;
+    if (!tot.n) return;
+    var open = !!UI.openMicros, su = tot.x.su;
+    var head = foldBar('micros', 'Sugar, sodium, vitamins', tot.xn ? (su != null ? 'Sugar ' + showX(XK[1], su) : 'Open') : 'No data', open);
+    if (!open) { box.innerHTML = head; return; }
+    var rows = XK.filter(function (d) { return d.k !== 'fi'; }).map(function (d) {
+      return '<div class="xr"><span>' + d.n + '</span><b>' + esc(showX(d, tot.x[d.k])) + '</b></div>';
+    }).join('');
+    var note = tot.xn ? 'Only foods with numbers are counted. ' + tot.xn + ' of ' + tot.n + (tot.n === 1 ? ' meal has' : ' meals have') + ' numbers here. A dash means no food had that number.' : 'None of today\u2019s meals have these numbers yet. They fill in when you scan a barcode or search a product, or you can type them in the check screen.';
+    box.innerHTML = head + '<div class="foldbody"><div class="xgrid">' + rows + '</div><p class="hint" style="margin:10px 0 0">' + note + '</p></div>';
+  }
+  /* The product search only returns a few nutrients. This asks for the full product and fills what is still blank. */
+  function enrichX(r) {
+    var code = r.code, id = scan.id;
+    if (!code) return;
+    var ctl = new AbortController(), timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 8000);
+    fetch(OFF_URL + code + '.json?fields=' + OFF_FIELDS, { signal: ctl.signal }).then(function (resp) {
+      if (!resp.ok) throw new Error('http');
+      return resp.json();
+    }).then(function (j) {
+      clearTimeout(timer);
+      if (scan.id !== id || scan.upc !== code || $('pscrim').hidden || $('pform').hidden || !j || !j.product) return;
+      var m = offToLabel(j.product, code);
+      if (m.per100 !== r.per100) return;
+      var x = cleanLabel(m.raw).x, filled = false;
+      XK.forEach(function (d) {
+        var el = $('px_' + d.k);
+        if (el && el.value === '' && x[d.k] != null) { el.value = x[d.k]; if (d.k !== 'fi') filled = true; }
+      });
+      if (filled) $('pmore').open = true;
+      updateP();
+    }).catch(function () { clearTimeout(timer); });
+  }
   /* ---------- settings ---------- */
   function openSettings() {
     var T = targets();
@@ -1661,7 +1800,7 @@ function searchResults(json, max) {
   /* ---------- render all ---------- */
   function focusInLift() { var a = document.activeElement; return a && a.closest && a.closest('#exlist') && /INPUT/.test(a.tagName); }
   function renderAll() {
-    renderDate(); renderHero(); renderFoods(); renderEntries(); renderWeek(); renderWeight(); renderCompose();
+    renderDate(); renderHero(); renderMicros(); renderFoods(); renderEntries(); renderWeek(); renderWeight(); renderCompose();
     if (UI.tab === 'lift' && !focusInLift()) renderLift();
     renderPhotoBanner();
     if (UI.tab === 'prog') renderProgress();
@@ -1714,7 +1853,7 @@ function searchResults(json, max) {
         var f = S.main[b.dataset.logfood], row = b.closest('.food'), n = parseFloat(row.querySelector('.sv').value);
         if (!f) return;
         if (isNaN(n) || n <= 0) { toast('Enter how many servings.'); return; }
-        addFood({ name: f.name, cal: (f.cal || 0) * n, p: f.p == null ? null : f.p * n, c: f.c == null ? null : f.c * n, f: f.f == null ? null : f.f * n, servings: n, est: false });
+        addFood({ name: f.name, cal: (f.cal || 0) * n, p: f.p == null ? null : f.p * n, c: f.c == null ? null : f.c * n, f: f.f == null ? null : f.f * n, x: scaleX(f.x, n), servings: n, est: false });
         UI.serv[f.id] = '1'; renderFoods();
       } else if (d) {
         var copy = S.main[d.dataset.delfood]; if (!copy) return;
@@ -1736,7 +1875,9 @@ function searchResults(json, max) {
       persist('main', id, null); schedule();
       toast('Meal removed', 'Undo', function () { persist('main', id, copy); schedule(); });
     });
+    $('micros').addEventListener('click', function (e) { if (e.target.closest('[data-fold]')) { UI.openMicros = !UI.openMicros; renderMicros(); } });
     $('recent').addEventListener('click', function (e) {
+      if (e.target.closest('[data-fold]')) { UI.openRecent = !UI.openRecent; renderEntries(); return; }
       var k = e.target.closest('[data-keep]');
       if (k) { keepRecent(k.dataset.keep); return; }
       var b = e.target.closest('[data-again]'); if (!b) return;
