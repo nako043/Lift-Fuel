@@ -415,6 +415,7 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
 .alt{display:block;width:100%;text-align:left;padding:8px 10px;margin-top:6px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font:inherit;font-size:14px;color:inherit;cursor:pointer}
 .alt[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .sres.gen .mm{color:var(--muted)}
+.parsed .chip{height:auto;min-height:30px;padding-top:4px;padding-bottom:4px;line-height:1.25;border-radius:16px}
 </style>
 <div id="fscrim" class="scrim" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="fTitle">
@@ -1198,10 +1199,10 @@ function foodNutrients(food, grams) {
     $('addfood').disabled = !(any || fm) || S.mode === 'init';
     $('savefood').disabled = fm || !(any && p.name && !p.product && !isLabelName(p.name)) || S.mode === 'init';
     if (fm) {
-      box.innerHTML = fm.map(function (it) { return '<span class="chip">' + esc((it.qty === 0.5 ? '1/2' : qtyText(it.qty)) + (it.unit ? ' ' + it.unit : '') + ' ' + it.name) + '</span>'; }).join('') + '<span class="chip warn">Tap Add meal to check the numbers</span>';
+      box.innerHTML = fm.map(function (it) { return '<span class="chip">' + esc((it.qty === 0.5 ? '1/2' : qtyText(it.qty)) + (it.unit ? ' ' + it.unit + (it.qty > 1 && !/^(g|oz|lb|kg|ml|tbsp|tsp)$/.test(it.unit) ? 's' : '') : '') + ' ' + it.name) + '</span>'; }).join('') + '<span class="chip warn">Tap Add meal to check the numbers</span>';
       return;
     }
-    if (!ta.value.trim()) { box.innerHTML = '<span class="chip warn">Say calories, protein, carbs and fat, a saved food, or an amount like 30g of white onion.</span>'; return; }
+    if (!ta.value.trim()) { box.innerHTML = '<span class="chip warn">Say calories and macros, a saved food, or an amount like 30g of white onion.</span>'; return; }
     if (!any) { box.innerHTML = '<span class="chip warn">No numbers heard yet. Include calories, or protein, carbs and fat.</span>'; return; }
     var c = function (label, v, color) { return v === undefined ? '' : '<span class="chip"><i style="background:' + color + '"></i>' + label + ' ' + r1(v) + '</span>'; };
     var sv = p.servings != null && (p.product || p.servings !== 1) ? '<span class="chip">' + r1(p.servings) + (p.servings === 1 ? ' serving' : ' servings') + '</span>' : '';
