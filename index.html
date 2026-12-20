@@ -404,6 +404,27 @@ h3{font:600 20px/1.15 var(--display);margin:0;letter-spacing:.01em}
     <div class="sheetbtns" style="margin-top:12px"><button id="sclose" class="ghost" type="button">Close</button><button id="sgo" class="primary" type="button">Search</button></div>
   </div>
 </div>
+<style>
+.fitem{background:var(--soft);border-radius:12px;padding:12px;margin-top:10px}
+.fh{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.fh b{font-size:16px}
+.frow{display:grid;grid-template-columns:100px 1fr;gap:8px;margin:8px 0 6px}
+.frow input,.frow select,.faq{height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:0 10px;font:inherit;color:inherit;min-width:0;width:100%}
+.fmac{font-size:14px;color:var(--muted)}
+.linkbtn{background:none;border:0;color:var(--accent);font:inherit;padding:8px 0;min-height:44px;cursor:pointer;text-align:left}
+.alt{display:block;width:100%;text-align:left;padding:8px 10px;margin-top:6px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font:inherit;font-size:14px;color:inherit;cursor:pointer}
+.alt[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.sres.gen .mm{color:var(--muted)}
+</style>
+<div id="fscrim" class="scrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="fTitle">
+    <h2 id="fTitle">Check your foods</h2>
+    <p id="fhint" class="hint" style="margin:0">Numbers come from the USDA food list. Pick the unit and the food that match what you ate.</p>
+    <div id="flist"></div>
+    <div id="ftot" class="parsed" aria-live="polite"></div>
+    <div class="sheetbtns" style="margin-top:12px"><button id="fcancel" class="ghost" type="button">Cancel</button><button id="fadd" class="primary" type="button">Add to day</button></div>
+  </div>
+</div>
 <div id="viewer" class="scrim" hidden>
   <div class="sheet viewer" role="dialog" aria-modal="true" aria-label="Progress photo">
     <img id="vimg" alt="">
@@ -803,6 +824,189 @@ function showX(d, v) {
   return s + ' ' + d.u;
 }
 
+/* ---- generic food database (USDA SR Legacy) and typed amounts ---- */
+var FOOD_STOP = { of: 1, the: 1, a: 1, an: 1, and: 1, with: 1, fresh: 1, organic: 1, some: 1, my: 1, i: 1, had: 1, ate: 1 };
+var FOOD_SOFT = { white: 1, yellow: 1, large: 1, small: 1, medium: 1, big: 1, whole: 1, plain: 1, regular: 1, homemade: 1, natural: 1, ripe: 1 };
+var FOOD_STATE = { raw: 1, cooked: 1, baked: 1, boiled: 1, fried: 1, roasted: 1, grilled: 1, dry: 1, canned: 1, frozen: 1, steamed: 1, broiled: 1, uncooked: 1, toasted: 1, sauteed: 1, braised: 1, microwaved: 1, drained: 1 };
+var FOOD_ALIAS = {
+  'egg': 'egg, whole, raw, fresh', 'whole egg': 'egg, whole, raw, fresh', 'large egg': 'egg, whole, raw, fresh',
+  'egg white': 'egg, white, raw, fresh', 'egg yolk': 'egg, yolk, raw, fresh',
+  'chicken': 'chicken, broiler or fryers, breast, skinless, boneless, meat only, raw', 'chicken breast': 'chicken, broiler or fryers, breast, skinless, boneless, meat only, raw',
+  'cooked chicken': 'chicken, broilers or fryers, breast, meat only, cooked, roasted', 'cooked chicken breast': 'chicken, broilers or fryers, breast, meat only, cooked, roasted',
+  'grilled chicken': 'chicken, broilers or fryers, breast, meat only, cooked, roasted', 'grilled chicken breast': 'chicken, broilers or fryers, breast, meat only, cooked, roasted',
+  'ground beef': 'beef, ground, 90% lean meat / 10% fat, raw', 'lean ground beef': 'beef, ground, 90% lean meat / 10% fat, raw',
+  'rice': 'rice, white, long-grain, regular, enriched, cooked', 'white rice': 'rice, white, long-grain, regular, enriched, cooked', 'cooked rice': 'rice, white, long-grain, regular, enriched, cooked', 'cooked white rice': 'rice, white, long-grain, regular, enriched, cooked',
+  'brown rice': 'rice, brown, long-grain, cooked', 'cooked brown rice': 'rice, brown, long-grain, cooked',
+  'oat': 'cereals, oats, regular and quick, not fortified, dry', 'oatmeal': 'cereals, oats, regular and quick, not fortified, dry', 'rolled oat': 'cereals, oats, regular and quick, not fortified, dry',
+  'olive oil': 'oil, olive, salad or cooking',
+  'whey': 'beverages, protein powder whey based', 'whey protein': 'beverages, protein powder whey based', 'protein powder': 'beverages, protein powder whey based', 'whey protein powder': 'beverages, protein powder whey based',
+  'milk': 'milk, whole, 3.25% milkfat, with added vitamin d', 'whole milk': 'milk, whole, 3.25% milkfat, with added vitamin d',
+  '2 milk': 'milk, reduced fat, fluid, 2% milkfat, with added vitamin a and vitamin d', 'skim milk': 'milk, nonfat, fluid, with added vitamin a and vitamin d', 'nonfat milk': 'milk, nonfat, fluid, with added vitamin a and vitamin d',
+  'greek yogurt': 'yogurt, greek, plain, nonfat',
+  'banana': 'bananas, raw', 'apple': 'apples, raw, with skin', 'avocado': 'avocados, raw, all commercial varieties',
+  'potato': 'potatoes, flesh and skin, raw', 'sweet potato': 'sweet potato, raw, unprepared', 'broccoli': 'broccoli, raw', 'spinach': 'spinach, raw',
+  'tomato': 'tomatoes, red, ripe, raw, year round average', 'carrot': 'carrots, raw', 'onion': 'onions, raw', 'white onion': 'onions, raw', 'yellow onion': 'onions, raw',
+  'salmon': 'fish, salmon, atlantic, farmed, raw', 'shrimp': 'crustaceans, shrimp, mixed species, raw', 'tuna': 'fish, tuna, light, canned in water, drained solids', 'canned tuna': 'fish, tuna, light, canned in water, drained solids',
+  'peanut butter': 'peanut butter, smooth style, with salt',
+  'bread': 'bread, white, commercially prepared', 'white bread': 'bread, white, commercially prepared', 'wheat bread': 'bread, whole-wheat, commercially prepared', 'whole wheat bread': 'bread, whole-wheat, commercially prepared',
+  'pasta': 'pasta, cooked, enriched, without added salt', 'spaghetti': 'pasta, cooked, enriched, without added salt', 'cooked pasta': 'pasta, cooked, enriched, without added salt',
+  'bacon': 'pork, cured, bacon, cooked, baked', 'cheese': 'cheese, cheddar', 'cheddar': 'cheese, cheddar', 'butter': 'butter, salted', 'sugar': 'sugars, granulated', 'honey': 'honey',
+  'hot dog': 'frankfurter, beef, heated', 'beer': 'alcoholic beverage, beer, regular, all', 'wine': 'alcoholic beverage, wine, table, red', 'chocolate': 'candies, milk chocolate', 'pretzel': 'snacks, pretzels, hard, plain, salted',
+  'pizza': 'pizza, cheese topping, regular crust, frozen, cooked', 'orange': 'oranges, raw, all commercial varieties', 'orange juice': 'orange juice, raw', 'strawberry': 'strawberries, raw', 'blueberry': 'blueberries, raw', 'grape': 'grapes, american type (slip skin), raw',
+  'mushroom': 'mushrooms, white, raw', 'cauliflower': 'cauliflower, raw', 'cucumber': 'cucumber, with peel, raw', 'lettuce': 'lettuce, cos or romaine, raw', 'green pepper': 'peppers, sweet, green, raw', 'red pepper': 'peppers, sweet, red, raw', 'bell pepper': 'peppers, sweet, red, raw',
+  'mozzarella': 'cheese, mozzarella, whole milk', 'parmesan': 'cheese, parmesan, grated', 'cream cheese': 'cheese, cream', 'lentil': 'lentils, raw', 'quinoa': 'quinoa, cooked', 'hummus': 'hummus, commercial', 'chia seed': 'seeds, chia seeds, dried', 'coconut oil': 'oil, coconut',
+  'cola': 'beverages, carbonated, cola, regular', 'coke': 'beverages, carbonated, cola, regular', 'tea': 'beverages, tea, black, brewed, prepared with tap water', 'salt': 'salt, table', 'ground turkey': 'turkey, ground, raw',
+  'pork chop': 'pork, fresh, loin, center loin (chops), bone-in, separable lean and fat, cooked, broiled', 'kidney bean': 'beans, kidney, all types, mature seeds, canned', 'chickpea': 'chickpeas (garbanzo beans, bengal gram), mature seeds, canned, drained solids',
+  'almond': 'nuts, almonds', 'tofu': 'tofu, raw, firm, prepared with calcium sulfate', 'coffee': 'beverages, coffee, brewed, prepared with tap water', 'cottage cheese': 'cheese, cottage, lowfat, 2% milkfat', 'black bean': 'beans, black, mature seeds, cooked, boiled, without salt'
+};
+function foodSingular(w) {
+  if (w.length < 4) return w;
+  if (/ies$/.test(w)) return w.slice(0, -3) + 'y';
+  if (/(ches|shes|xes|sses|zes|oes)$/.test(w)) return w.slice(0, -2);
+  if (/(ss|us|is)$/.test(w)) return w;
+  if (/s$/.test(w)) return w.slice(0, -1);
+  return w;
+}
+function foodTokens(s) {
+  return String(s == null ? '' : s).toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).map(foodSingular);
+}
+function foodIndex(db) {
+  var keys = db.keys, n = keys.length;
+  var foods = db.foods.map(function (a) {
+    var v = {};
+    for (var i = 0; i < n; i++) if (a[2 + i] != null) v[keys[i]] = a[2 + i];
+    return { id: a[0], name: a[1], v: v, p: a[2 + n] || [], t: foodTokens(a[1]) };
+  });
+  var byName = {};
+  foods.forEach(function (f) { var k = f.name.toLowerCase(); if (!byName[k]) byName[k] = f; });
+  return { foods: foods, byName: byName };
+}
+function foodPinned(idx, key) {
+  var pre = FOOD_ALIAS[key];
+  if (!pre) return null;
+  if (idx.byName[pre]) return idx.byName[pre];
+  for (var i = 0; i < idx.foods.length; i++) if (idx.foods[i].name.toLowerCase().indexOf(pre) === 0) return idx.foods[i];
+  return null;
+}
+function foodTokenHit(q, t) { return t === q || (q.length >= 4 && !/^\d+$/.test(q) && t.indexOf(q) === 0); }
+/* opts.strict keeps only foods that match every word (soft words like white or large may be missing). */
+function searchFoods(idx, query, limit, opts) {
+  opts = opts || {};
+  var q = foodTokens(query).filter(function (w) { return !FOOD_STOP[w]; });
+  if (!q.length) return [];
+  var core = q.filter(function (w) { return !FOOD_SOFT[w]; });
+  if (!core.length) core = q.slice();
+  var wantsState = q.some(function (w) { return FOOD_STATE[w]; });
+  var pinned = foodPinned(idx, q.join(' ')), scored = [];
+  idx.foods.forEach(function (f) {
+    var hits = 0, softHits = 0;
+    core.forEach(function (w) { if (f.t.some(function (t) { return foodTokenHit(w, t); })) hits++; });
+    if (!hits) return;
+    q.forEach(function (w) { if (FOOD_SOFT[w] && f.t.some(function (t) { return t === w; })) softHits++; });
+    var cover = hits / core.length;
+    if (opts.strict ? cover < 1 : cover < 0.5) return;
+    var extras = f.t.length - hits - softHits, s = cover * 100 + softHits * 4 - extras * 1.2;
+    var pos = -1;
+    for (var ti = 0; ti < f.t.length && pos < 0; ti++) if (core.some(function (w) { return foodTokenHit(w, f.t[ti]); })) pos = ti;
+    s += pos === 0 ? 25 : pos === 1 ? 14 : pos === 2 ? 6 : 0;
+    if (!wantsState && f.t.indexOf('raw') >= 0) s += 8;
+    if (/imitation|substitute|with added solution|babyfood/i.test(f.name)) s -= 15;
+    scored.push({ f: f, s: s });
+  });
+  scored.sort(function (a, b) { return b.s - a.s || a.f.name.length - b.f.name.length; });
+  var out = scored.map(function (x) { return x.f; });
+  if (pinned) out = [pinned].concat(out.filter(function (f) { return f !== pinned; }));
+  return out.slice(0, limit || 8);
+}
+var FOOD_UNITS = { g: 'g', gm: 'g', gram: 'g', kg: 'kg', kilogram: 'kg', oz: 'oz', ounce: 'oz', lb: 'lb', pound: 'lb', ml: 'ml', milliliter: 'ml', cup: 'cup', tbsp: 'tbsp', tbs: 'tbsp', tablespoon: 'tbsp', tsp: 'tsp', teaspoon: 'tsp', slice: 'slice', small: 'small', medium: 'medium', large: 'large', piece: 'piece', clove: 'clove', stalk: 'stalk', can: 'can', scoop: 'scoop', serving: 'serving', bar: 'bar' };
+function foodUnitWord(w) {
+  var s = String(w).toLowerCase();
+  if (FOOD_UNITS.hasOwnProperty(s)) return FOOD_UNITS[s];
+  if (s === 'grams' || s === 'gs') return 'g';
+  var one = s.replace(/s$/, '');
+  return FOOD_UNITS.hasOwnProperty(one) && one.length > 1 ? FOOD_UNITS[one] : null;
+}
+function foodQtyHead(seg) {
+  var m, s = seg.trim().replace(/^(?:about|around|roughly|approximately)\s+/, '');
+  if ((m = s.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)\b\s*(.*)$/)) && +m[3] > 0) return { qty: +m[1] + (+m[2]) / (+m[3]), rest: m[4], lit: true };
+  if ((m = s.match(/^(\d+)\s*\/\s*(\d+)\b\s*(.*)$/)) && +m[2] > 0) return { qty: (+m[1]) / (+m[2]), rest: m[3], lit: true };
+  if ((m = s.match(/^(\d+(?:\.\d+)?|\.\d+)\s*(.*)$/))) return { qty: parseFloat(m[1]), rest: m[2], lit: true };
+  if ((m = s.match(/^(?:a\s+)?half(?:\s+of)?(?:\s+an?)?\b\s*(.*)$/))) return { qty: 0.5, rest: m[1], lit: false };
+  if ((m = s.match(/^(?:a\s+)?quarter(?:\s+of)?(?:\s+an?)?\b\s*(.*)$/))) return { qty: 0.25, rest: m[1], lit: false };
+  if ((m = s.match(/^(?:an?)\s+(.*)$/))) return { qty: 1, rest: m[1], lit: false };
+  return null;
+}
+function foodSegment(seg) {
+  var h = foodQtyHead(seg), unit = null, rest, m;
+  if (h) {
+    rest = h.rest;
+    if ((m = rest.match(/^([a-z]+)\b\.?\s*(.*)$/)) && foodUnitWord(m[1])) { unit = foodUnitWord(m[1]); rest = m[2]; }
+    rest = rest.replace(/^of\s+/, '').trim();
+    if (!rest || !/[a-z]/.test(rest)) return null;
+    if (!unit && h.qty > 24) return null;
+    if (!(h.qty > 0) || h.qty > 5000) return null;
+    return { qty: h.qty, unit: unit, name: rest, hadQty: true };
+  }
+  if ((m = seg.trim().match(/^(.*[a-z].*?)\s+(\d+(?:\.\d+)?)\s*([a-z]+)$/)) && foodUnitWord(m[3]) && ['g', 'kg', 'oz', 'lb', 'ml', 'cup', 'tbsp', 'tsp'].indexOf(foodUnitWord(m[3])) >= 0 && +m[2] > 0 && +m[2] <= 5000)
+    return { qty: +m[2], unit: foodUnitWord(m[3]), name: m[1].trim(), hadQty: true };
+  return { hadQty: false, name: seg.trim() };
+}
+/* Reads text like "30g of white onion" or "2 eggs and 3 slices of bread". Returns null when the text is not made of amounts plus foods. */
+function parseFoodText(raw) {
+  var lower = wordsToDigits(String(raw == null ? '' : raw).toLowerCase()).replace(/(\d),(\d{3})/g, '$1$2').replace(/\s+/g, ' ').trim();
+  if (!lower || /\b(calories?|cals?|kcals?|kilocalories?|proteins?|carbohydrates?|carbs?|fats?)\b/.test(lower)) return null;
+  var segs = lower.split(/\s*(?:,|;|\+|&|\band\b|\bplus\b)\s*/).filter(function (x) { return x.trim(); });
+  var items = [];
+  for (var i = 0; i < segs.length; i++) {
+    var it = foodSegment(segs[i]);
+    if (!it) return null;
+    if (it.hadQty) items.push(it);
+    else if (items.length) items[items.length - 1].name += ' and ' + it.name;
+    else return null;
+  }
+  return items.length ? { items: items } : null;
+}
+var FOOD_VOL = { cup: 236.588, tbsp: 14.787, tsp: 4.929 };
+function foodUnitOptions(food) {
+  var opts = [{ label: 'g', gpu: 1, kind: 'g' }, { label: 'oz', gpu: 28.3495, kind: 'oz' }];
+  food.p.forEach(function (p) { opts.push({ label: p[0] + ' (' + (Math.round(p[1] * 10) / 10) + ' g)', short: p[0].replace(/\s*[(,].*$/, '').trim() || p[0], gpu: p[1], kind: 'p', desc: p[0].toLowerCase() }); });
+  return opts;
+}
+/* Finds the unit choice that matches what was typed. Returns the amount in that unit, which option, and a note when it had to guess. */
+function foodResolve(food, qty, unit) {
+  var opts = foodUnitOptions(food), note = '';
+  function find(pred) { for (var i = 2; i < opts.length; i++) if (pred(opts[i].desc)) return i; return -1; }
+  var cupI = find(function (d) { return d === 'cup' || d.indexOf('cup') === 0; });
+  var density = cupI > 0 ? opts[cupI].gpu / FOOD_VOL.cup : 1;
+  if (!unit || unit === 'g') {
+    if (unit === 'g') return { qty: qty, i: 0, note: '' };
+  }
+  if (unit === 'oz') return { qty: qty, i: 1, note: '' };
+  if (unit === 'kg') return { qty: qty * 1000, i: 0, note: '' };
+  if (unit === 'lb') return { qty: Math.round(qty * 453.592), i: 0, note: '' };
+  if (unit === 'ml') return { qty: Math.round(qty * density * 10) / 10, i: 0, note: cupI > 0 ? '' : 'Counted 1 ml as 1 g.' };
+  if (unit === 'cup' || unit === 'tbsp' || unit === 'tsp') {
+    var i = unit === 'cup' ? find(function (d) { return d === 'cup'; }) : -1;
+    if (i < 0) i = find(function (d) { return unit === 'cup' ? d.indexOf('cup') === 0 : (d.indexOf(unit) === 0 || (unit === 'tbsp' && d.indexOf('tablespoon') === 0)); });
+    if (i > 0) return { qty: qty, i: i, note: '' };
+    return { qty: Math.round(qty * FOOD_VOL[unit] * density), i: 0, note: 'No ' + unit + ' size is listed for this food, so this is an estimate in grams.' };
+  }
+  var word = unit || '';
+  var j = word ? find(function (d) { return d.indexOf(word) === 0 || d.indexOf(word) > 0; }) : -1;
+  if (j < 0) j = find(function (d) { return !/^(cup|tbsp|tablespoon|tsp|teaspoon|fl oz|oz|quart|pint|liter|gallon)\b/.test(d); });
+  if (j > 0) return { qty: qty, i: j, note: word && opts[j].desc.indexOf(word) < 0 ? 'Used "' + opts[j].short + '" as the size.' : '' };
+  return { qty: 100, i: 0, note: 'No portion size is listed for this food. Enter the grams.' };
+}
+function foodGrams(food, qty, i) {
+  var o = foodUnitOptions(food)[i];
+  return o && qty > 0 ? qty * o.gpu : 0;
+}
+function foodNutrients(food, grams) {
+  var k = grams / 100, v = food.v, m = function (x) { return x == null ? null : Math.round(x * k * 10) / 10; };
+  var x = cleanX({ fi: v.fi == null ? null : v.fi * k, su: v.su == null ? null : v.su * k, na: v.na == null ? null : v.na * k, ca: v.ca == null ? null : v.ca * k, fe: v.fe == null ? null : v.fe * k, k: v.k == null ? null : v.k * k, mg: v.mg == null ? null : v.mg * k, zn: v.zn == null ? null : v.zn * k, va: v.va == null ? null : v.va * k, vc: v.vc == null ? null : v.vc * k, vd: v.vd == null ? null : v.vd * k, b12: v.b12 == null ? null : v.b12 * k });
+  return { cal: Math.round((v.cal || 0) * k), p: m(v.p), c: m(v.c), f: m(v.f), x: x };
+}
+
 /* ===== pure logic end ===== */
 </script>
 
@@ -989,11 +1193,15 @@ function showX(d, v) {
   }
   function renderCompose() {
     var ta = $('say'), p = parseEntry(ta.value, products()), box = $('parsed'), any = p.cal !== undefined;
-    var ds = selDate();
+    var ds = selDate(), fm = foodMode(ta.value, p);
     $('addfood').textContent = UI.off === 0 ? 'Add meal' : 'Add meal to ' + dateWords(ds);
-    $('addfood').disabled = !any || S.mode === 'init';
-    $('savefood').disabled = !(any && p.name && !p.product && !isLabelName(p.name)) || S.mode === 'init';
-    if (!ta.value.trim()) { box.innerHTML = '<span class="chip warn">Say calories, protein, carbs and fat, or a saved food with its servings.</span>'; return; }
+    $('addfood').disabled = !(any || fm) || S.mode === 'init';
+    $('savefood').disabled = fm || !(any && p.name && !p.product && !isLabelName(p.name)) || S.mode === 'init';
+    if (fm) {
+      box.innerHTML = fm.map(function (it) { return '<span class="chip">' + esc((it.qty === 0.5 ? '1/2' : qtyText(it.qty)) + (it.unit ? ' ' + it.unit : '') + ' ' + it.name) + '</span>'; }).join('') + '<span class="chip warn">Tap Add meal to check the numbers</span>';
+      return;
+    }
+    if (!ta.value.trim()) { box.innerHTML = '<span class="chip warn">Say calories, protein, carbs and fat, a saved food, or an amount like 30g of white onion.</span>'; return; }
     if (!any) { box.innerHTML = '<span class="chip warn">No numbers heard yet. Include calories, or protein, carbs and fat.</span>'; return; }
     var c = function (label, v, color) { return v === undefined ? '' : '<span class="chip"><i style="background:' + color + '"></i>' + label + ' ' + r1(v) + '</span>'; };
     var sv = p.servings != null && (p.product || p.servings !== 1) ? '<span class="chip">' + r1(p.servings) + (p.servings === 1 ? ' serving' : ' servings') + '</span>' : '';
@@ -1021,11 +1229,21 @@ function showX(d, v) {
     if (hasX(entry.x)) doc.x = cleanX(entry.x);
     if (entry.servings != null) doc.servings = entry.servings;
     persist('main', id, doc);
-    toast('Added ' + fmt(doc.cal) + ' calories');
+    if (!entry.quiet) toast('Added ' + fmt(doc.cal) + ' calories');
     schedule();
   }
+  function foodMode(text, p) {
+    if (p.product) return null;
+    var f = parseFoodText(text);
+    return f && f.items.length ? f.items : null;
+  }
   function submitSay() {
-    var ta = $('say'), p = parseEntry(ta.value, products());
+    var ta = $('say'), p = parseEntry(ta.value, products()), fm = foodMode(ta.value, p);
+    if (fm) {
+      if (S.mode === 'init') return;
+      if (dictOn && dict) { try { dict.stop(); } catch (e) {} }
+      ta.blur(); openFoods(fm); return;
+    }
     if (p.cal === undefined || S.mode === 'init') return;
     if (dictOn && dict) { try { dict.stop(); } catch (e) {} }
     addFood(p);
@@ -1668,7 +1886,7 @@ function showX(d, v) {
 
   /* ---------- product search ---------- */
   var SEARCH_URL = 'https://search.openfoodfacts.org/search';
-  var srch = { run: 0, ctl: null, hits: [] };
+  var srch = { run: 0, ctl: null, hits: [], gen: [], done: false, err: '', us: true, q: '' };
   function usOnly() { try { return localStorage.getItem('liftfuel.us') !== '0'; } catch (e) { return true; } }
   function sNote(t) { $('snote').textContent = t; }
   function openSearch() {
@@ -1676,7 +1894,7 @@ function showX(d, v) {
     if (scan.ctl) { try { scan.ctl.abort(); } catch (e) {} scan.ctl = null; }
     $('pscrim').hidden = true;
     if (!$('bscrim').hidden) closeBar();
-    srch.run++; srch.hits = []; $('slist').innerHTML = ''; $('sgo').disabled = false; $('sus').checked = usOnly();
+    srch.run++; srch.hits = []; srch.gen = []; $('slist').innerHTML = ''; $('sgo').disabled = false; $('sus').checked = usOnly();
     sNote('Type a product name and tap Search.');
     $('sscrim').hidden = false; $('sq').focus();
   }
@@ -1688,6 +1906,17 @@ function showX(d, v) {
   function resultLine(r) {
     return (r.per100 ? 'Per 100 g' : r.lab.serving) + ' · ' + fmt(r.lab.cal) + ' cal' + (r.lab.p != null ? ' · P ' + r.lab.p : '');
   }
+  function drawResults() {
+    var gen = srch.gen || [], n = gen.length + srch.hits.length;
+    $('slist').innerHTML = gen.map(function (f, i) {
+      return '<button type="button" class="sres gen" data-g="' + i + '"><span class="mn">' + esc(f.name) + '</span><span class="mm">Everyday food · per 100 g · ' + fmt(f.v.cal) + ' cal · P ' + r1(f.v.p || 0) + '</span></button>';
+    }).join('') + srch.hits.map(function (r, i) {
+      return '<button type="button" class="sres" data-i="' + i + '"><span class="mn">' + esc(r.lab.name) + '</span><span class="mm">' + esc(resultLine(r)) + '</span></button>';
+    }).join('');
+    if (!srch.done) { if (n) sNote('Everyday foods are shown. Still searching packaged foods.'); return; }
+    if (n) sNote(srch.err ? 'Everyday foods only. ' + srch.err : 'Tap a food to check its numbers.');
+    else sNote(srch.err || (srch.us ? 'Nothing with nutrition numbers came up. Try fewer words, or turn off United States only.' : 'Nothing with nutrition numbers came up. Try fewer words.'));
+  }
   function runSearch() {
     var text = cleanSearchText($('sq').value);
     if (!text) { sNote('Type a product name first.'); $('sq').focus(); return; }
@@ -1695,7 +1924,12 @@ function showX(d, v) {
     var us = $('sus').checked, run = ++srch.run;
     if (srch.ctl) { try { srch.ctl.abort(); } catch (e) {} }
     var ctl = new AbortController(), timer = setTimeout(function () { try { ctl.abort(); } catch (e) {} }, 15000);
-    srch.ctl = ctl; srch.hits = []; $('slist').innerHTML = ''; sNote('Searching.'); $('sgo').disabled = true;
+    srch.ctl = ctl; srch.hits = []; srch.gen = []; srch.done = false; srch.err = ''; srch.us = us; srch.q = text;
+    $('slist').innerHTML = ''; sNote('Searching.'); $('sgo').disabled = true;
+    loadFoods().then(function (idx) {
+      if (run !== srch.run) return;
+      srch.gen = searchFoods(idx, text, 4, { strict: true }); drawResults();
+    }).catch(function () {});
     var qs = new URLSearchParams({ q: text + (us ? ' countries:"en:united-states"' : ''), page_size: '25', langs: 'en', fields: 'code,product_name,brands,serving_size,serving_quantity,nutriments' });
     var finish = function () { clearTimeout(timer); if (srch.ctl === ctl) srch.ctl = null; if (run === srch.run) $('sgo').disabled = false; };
     fetch(SEARCH_URL + '?' + qs.toString(), { signal: ctl.signal }).then(function (r) {
@@ -1703,17 +1937,13 @@ function showX(d, v) {
       return r.json();
     }).then(function (j) {
       finish(); if (run !== srch.run) return;
-      var res = searchResults(j, 10); srch.hits = res;
-      if (!res.length) { sNote(us ? 'Nothing with nutrition numbers came up. Try fewer words, or turn off United States only.' : 'Nothing with nutrition numbers came up. Try fewer words.'); return; }
-      sNote('Tap a food to check its numbers.');
-      $('slist').innerHTML = res.map(function (r, i) {
-        return '<button type="button" class="sres" data-i="' + i + '"><span class="mn">' + esc(r.lab.name) + '</span><span class="mm">' + esc(resultLine(r)) + '</span></button>';
-      }).join('');
+      srch.hits = searchResults(j, 10); srch.done = true; drawResults();
     }).catch(function (err) {
       finish(); if (run !== srch.run) return;
-      if (err && err.name === 'AbortError') sNote('The food database took too long. Try again.');
-      else if (err && /^http/.test(err.message || '')) sNote('The food database could not search right now. Try again in a minute.');
-      else sNote('I could not reach the food database. Check your connection and try again.');
+      if (err && err.name === 'AbortError') srch.err = 'The food database took too long. Try again.';
+      else if (err && /^http/.test(err.message || '')) srch.err = 'The food database could not search right now. Try again in a minute.';
+      else srch.err = 'I could not reach the food database. Check your connection and try again.';
+      srch.done = true; drawResults();
     });
   }
   function openProduct(r) {
@@ -1733,7 +1963,13 @@ function showX(d, v) {
       if (cleanSearchText($('sq').value)) runSearch();
     });
     $('slist').addEventListener('click', function (e) {
-      var b = e.target.closest('.sres'), r = b && srch.hits[+b.getAttribute('data-i')];
+      var b = e.target.closest('.sres'); if (!b) return;
+      if (b.hasAttribute('data-g')) {
+        var f = srch.gen[+b.getAttribute('data-g')], q = srch.q;
+        if (!f) return;
+        closeSearch(); openFoods([{ name: q || f.name, qty: 100, unit: 'g', food: f }]); return;
+      }
+      var r = srch.hits[+b.getAttribute('data-i')];
       if (!r) return;
       closeSearch(); openProduct(r);
     });
@@ -1783,6 +2019,148 @@ function showX(d, v) {
       if (filled) $('pmore').open = true;
       updateP();
     }).catch(function () { clearTimeout(timer); });
+  }
+  /* ---------- everyday foods (USDA) ---------- */
+  var FOODDB = { idx: null, p: null }, FS = { items: [], run: 0 };
+  function loadFoods() {
+    if (FOODDB.idx) return Promise.resolve(FOODDB.idx);
+    if (!FOODDB.p) {
+      FOODDB.p = fetch('foods.json').then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); }).then(function (db) {
+        FOODDB.idx = foodIndex(db); return FOODDB.idx;
+      }).catch(function (e) { FOODDB.p = null; throw e; });
+    }
+    return FOODDB.p;
+  }
+  function capWords(s) { s = String(s || '').trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+  function qtyText(q) { return String(Math.round(q * 100) / 100); }
+  function readQty(v) {
+    var h = foodQtyHead(String(v == null ? '' : v));
+    return h && !h.rest.trim() && h.lit ? h.qty : null;
+  }
+  function applyFood(it, food) {
+    var r = foodResolve(food, it.typed.qty, it.typed.unit);
+    it.food = food; it.qty = r.qty; it.i = r.i; it.note = r.note;
+  }
+  function makeFoodItem(idx, p) {
+    var it = { name: p.name, typed: { qty: p.qty, unit: p.unit || null }, alts: [], food: null, qty: p.qty, i: 0, note: '', open: false };
+    it.alts = p.food ? [p.food] : searchFoods(idx, p.name, 8);
+    if (it.alts.length) applyFood(it, it.alts[0]);
+    else it.open = true;
+    return it;
+  }
+  function openFoods(parsed) {
+    var run = ++FS.run;
+    FS.items = []; $('flist').innerHTML = '<p class="hint" style="margin:10px 0 0">Loading the food list.</p>'; $('ftot').innerHTML = ''; $('fadd').disabled = true;
+    $('fscrim').hidden = false;
+    loadFoods().then(function (idx) {
+      if (run !== FS.run) return;
+      FS.items = parsed.map(function (p) { return makeFoodItem(idx, p); });
+      fsRender();
+    }).catch(function () {
+      if (run !== FS.run) return;
+      closeFoods(); toast('The food list could not load. Connect to the internet once and try again.');
+    });
+  }
+  function closeFoods() { FS.run++; $('fscrim').hidden = true; }
+  function fsAltList(it) {
+    return '<div class="falts">' + (it.alts.length ? it.alts.map(function (f, k) {
+      return '<button type="button" class="alt" data-falt="' + k + '" aria-pressed="' + (f === it.food) + '">' + esc(f.name) + ' · ' + fmt(f.v.cal) + ' cal per 100 g</button>';
+    }).join('') : '<p class="hint" style="margin:8px 0 0">No match. Try other words.</p>') + '</div>';
+  }
+  function fsAltsHtml(it) {
+    return '<input class="faq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search other foods" aria-label="Search other foods" value="' + esc(it.aq == null ? it.name : it.aq) + '">' + fsAltList(it);
+  }
+  function fsRender() {
+    var delIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    $('flist').innerHTML = FS.items.map(function (it, n) {
+      var head = '<div class="fh"><div><b>' + esc(capWords(it.name)) + '</b>' + (it.food ? '<div class="hint">' + esc(it.food.name) + '</div>' : '<div class="hint">I could not find that food.</div>') + '</div>' +
+        '<button class="icon del" type="button" data-frm aria-label="Remove ' + esc(it.name) + '">' + delIcon + '</button></div>';
+      var body = '';
+      if (it.food) {
+        var opts = foodUnitOptions(it.food);
+        body = '<div class="frow"><input class="fqty" inputmode="decimal" autocomplete="off" aria-label="Amount of ' + esc(it.name) + '" value="' + esc(qtyText(it.qty)) + '"><select class="funit" aria-label="Unit for ' + esc(it.name) + '">' +
+          opts.map(function (o, k) { return '<option value="' + k + '"' + (k === it.i ? ' selected' : '') + '>' + esc(o.label) + '</option>'; }).join('') + '</select></div>' +
+          '<div class="fmac"></div>' + (it.note ? '<p class="hint fnote" style="margin:6px 0 0">' + esc(it.note) + '</p>' : '');
+      }
+      return '<div class="fitem" data-n="' + n + '">' + head + body +
+        '<button type="button" class="linkbtn" data-fchg>' + (it.open ? 'Hide other foods' : (it.food ? 'Not the right food?' : 'Search for it')) + '</button>' +
+        (it.open ? '<div class="fopen">' + fsAltsHtml(it, n) + '</div>' : '') + '</div>';
+    }).join('');
+    fsUpdate();
+  }
+  function fsLine(nu) {
+    var bits = [fmt(nu.cal) + ' cal'];
+    if (nu.p != null) bits.push('P ' + r1(nu.p));
+    if (nu.c != null) bits.push('C ' + r1(nu.c));
+    if (nu.f != null) bits.push('F ' + r1(nu.f));
+    if (nu.x && nu.x.fi != null) bits.push('Fi ' + r1(nu.x.fi));
+    return bits.join(' · ');
+  }
+  function fsAmounts() {
+    var out = [];
+    FS.items.forEach(function (it, n) {
+      if (!it.food) return;
+      var g = it.qty != null ? foodGrams(it.food, it.qty, it.i) : 0;
+      out.push({ n: n, it: it, grams: g, nu: g > 0 ? foodNutrients(it.food, g) : null });
+    });
+    return out;
+  }
+  function fsUpdate() {
+    var list = fsAmounts(), tot = { cal: 0, p: 0, c: 0, f: 0, fi: 0 }, ok = 0;
+    var cards = $('flist').querySelectorAll('.fitem');
+    list.forEach(function (a) {
+      var card = cards[a.n], line = card && card.querySelector('.fmac');
+      if (line) line.textContent = a.nu ? fsLine(a.nu) + (a.it.i === 0 ? '' : ' · ' + Math.round(a.grams) + ' g') : 'Enter an amount.';
+      if (a.nu) { ok++; tot.cal += a.nu.cal; tot.p += a.nu.p || 0; tot.c += a.nu.c || 0; tot.f += a.nu.f || 0; tot.fi += (a.nu.x && a.nu.x.fi) || 0; }
+    });
+    $('fadd').disabled = !ok;
+    $('ftot').innerHTML = ok ? '<span class="chip"><i style="background:var(--ink)"></i>' + fmt(tot.cal) + ' cal</span><span class="chip"><i style="background:var(--protein)"></i>Protein ' + r1(tot.p) + '</span><span class="chip"><i style="background:var(--carbs)"></i>Carbs ' + r1(tot.c) + '</span><span class="chip"><i style="background:var(--fat)"></i>Fat ' + r1(tot.f) + '</span><span class="chip"><i style="background:var(--muted)"></i>Fiber ' + r1(tot.fi) + '</span>' : '';
+    $('fadd').textContent = ok > 1 ? 'Add ' + ok + ' foods' : 'Add to day';
+  }
+  function fsAdd() {
+    var n = 0, cal = 0;
+    fsAmounts().forEach(function (a) {
+      if (!a.nu) return;
+      var o = foodUnitOptions(a.it.food)[a.it.i];
+      var name = (capWords(a.it.name) + ' (' + qtyText(a.it.qty) + ' ' + (o.kind === 'p' ? o.short : o.label) + ')').slice(0, 60);
+      addFood({ name: name, cal: a.nu.cal, p: a.nu.p, c: a.nu.c, f: a.nu.f, x: a.nu.x, quiet: true });
+      n++; cal += a.nu.cal;
+    });
+    if (!n) return;
+    closeFoods();
+    var ta = $('say'); if (/\d/.test(ta.value) && parseFoodText(ta.value)) { ta.value = ''; dictBase = ''; renderCompose(); }
+    toast('Added ' + fmt(cal) + ' calories');
+  }
+  function wireFoods() {
+    $('fcancel').onclick = closeFoods;
+    $('fscrim').onclick = function (e) { if (e.target === $('fscrim')) closeFoods(); };
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('fscrim').hidden) closeFoods(); });
+    $('fadd').onclick = fsAdd;
+    var list = $('flist');
+    list.addEventListener('input', function (e) {
+      var card = e.target.closest('.fitem'); if (!card) return;
+      var it = FS.items[+card.dataset.n]; if (!it) return;
+      if (e.target.classList.contains('fqty')) { it.qty = readQty(e.target.value); fsUpdate(); }
+      else if (e.target.classList.contains('faq')) {
+        it.aq = e.target.value;
+        loadFoods().then(function (idx) { it.alts = searchFoods(idx, it.aq, 10); var box = card.querySelector('.falts'); if (box) box.outerHTML = fsAltList(it); });
+      }
+    });
+    list.addEventListener('change', function (e) {
+      var card = e.target.closest('.fitem'); if (!card || !e.target.classList.contains('funit')) return;
+      var it = FS.items[+card.dataset.n]; if (!it) return;
+      it.i = +e.target.value; it.note = ''; var nt = card.querySelector('.fnote'); if (nt) nt.remove();
+      fsUpdate();
+    });
+    list.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.classList.contains('faq')) { e.preventDefault(); e.target.blur(); } });
+    list.addEventListener('click', function (e) {
+      var card = e.target.closest('.fitem'); if (!card) return;
+      var n = +card.dataset.n, it = FS.items[n]; if (!it) return;
+      if (e.target.closest('[data-frm]')) { FS.items.splice(n, 1); if (!FS.items.length) closeFoods(); else fsRender(); return; }
+      if (e.target.closest('[data-fchg]')) { it.open = !it.open; fsRender(); return; }
+      var alt = e.target.closest('[data-falt]');
+      if (alt) { var f = it.alts[+alt.dataset.falt]; if (f) { applyFood(it, f); it.open = false; fsRender(); } }
+    });
   }
   /* ---------- settings ---------- */
   function openSettings() {
@@ -1838,6 +2216,7 @@ function showX(d, v) {
     wireBarcode();
     wireFoodSearch();
     wireProductSearch();
+    wireFoods();
     $('pfgo').onclick = goFind;
     $('pq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goFind(); } });
     ['pfcancel', 'pbcancel', 'pcancel'].forEach(function (id) { $(id).onclick = closeP; });
